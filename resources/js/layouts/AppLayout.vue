@@ -1,0 +1,68 @@
+<script setup lang="ts">
+import { Link, router, usePage } from '@inertiajs/vue3';
+import { computed } from 'vue';
+import Icon from '@/components/Icon.vue';
+import { cssVars, derive, palette } from '@/lib/theme';
+import { u } from '@/lib/url';
+
+const page = usePage();
+const user = computed(() => page.props.auth.user);
+const vars = computed(() => cssVars(derive(palette(user.value?.theme))));
+const error = computed(() => page.props.flash.error);
+
+const items = [
+    { href: '/board', label: '対応状況', icon: 'board', match: '/board' },
+    { href: '/shares', label: '共有広場', icon: 'folder', match: '/shares' },
+    { href: '/connect', label: '連携設定', icon: 'link', match: '/connect' },
+    { href: '/settings', label: '設定', icon: 'gear', match: '/settings' },
+];
+
+function current(match: string): boolean {
+    const base = page.props.base ?? '';
+
+    return page.url.replace(base, '').startsWith(match);
+}
+
+function logout() {
+    router.post(u('/logout'));
+}
+</script>
+
+<template>
+    <div class="wb" :style="vars">
+        <aside class="wb-side">
+            <div class="wb-logo">
+                <span class="wb-logo__mark" aria-hidden="true">W</span>
+                <span class="wb-logo__name">Workboard</span>
+            </div>
+            <nav class="wb-nav">
+                <Link
+                    v-for="item in items"
+                    :key="item.href"
+                    :href="u(item.href)"
+                    class="wb-nav__item"
+                    :class="{ 'is-current': current(item.match) }"
+                    :aria-current="current(item.match) ? 'page' : undefined"
+                >
+                    <Icon :name="item.icon" />
+                    <span>{{ item.label }}</span>
+                </Link>
+            </nav>
+            <div class="wb-me">
+                <span class="wb-me__avatar" aria-hidden="true">{{
+                    user?.name.slice(0, 1)
+                }}</span>
+                <span class="wb-me__text">
+                    <span class="wb-me__name">{{ user?.name }}</span>
+                    <button type="button" class="wb-me__logout" @click="logout">
+                        ログアウト
+                    </button>
+                </span>
+            </div>
+        </aside>
+        <main class="wb-main">
+            <div v-if="error" class="wb-alert" role="alert">{{ error }}</div>
+            <slot />
+        </main>
+    </div>
+</template>
