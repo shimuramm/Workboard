@@ -1,22 +1,43 @@
 <script setup lang="ts">
-import { Head, router, usePage } from '@inertiajs/vue3';
-import { computed } from 'vue';
-import ThemePreview from '@/components/ThemePreview.vue';
-import { DEFAULT_THEME, PALETTES, themeLabel } from '@/lib/theme';
+import { Head, useForm, usePage } from '@inertiajs/vue3';
+import { onBeforeUnmount, watch } from 'vue';
+import Icon from '@/components/Icon.vue';
+import { applyTheme, isHex, SWATCHES, type ThemeMode } from '@/lib/theme';
 import { u } from '@/lib/url';
 
-const current = computed(() =>
-    Number(usePage().props.auth.user?.theme ?? DEFAULT_THEME),
+const page = usePage();
+const modes: { value: ThemeMode; label: string; icon: string }[] = [
+    { value: 'light', label: 'ライト', icon: 'sun' },
+    { value: 'dark', label: 'ダーク', icon: 'moon' },
+    { value: 'auto', label: '端末に合わせる', icon: 'display' },
+];
+const look = useForm({
+    mode: page.props.theme.mode,
+    accent: page.props.theme.accent,
+});
+
+watch(
+    () => [look.mode, look.accent] as const,
+    ([mode, accent]) => isHex(accent) && applyTheme(mode, accent),
 );
 
-function dark(bg: string): boolean {
-    const [r, g, b] = [1, 3, 5].map((i) => parseInt(bg.slice(i, i + 2), 16));
+onBeforeUnmount(() => {
+    applyTheme(page.props.theme.mode, page.props.theme.accent);
+});
 
-    return r * 0.299 + g * 0.587 + b * 0.114 < 110;
+function save(): void {
+    look.transform((data) => ({
+        ...data,
+        accent: data.accent.toUpperCase(),
+    })).put(u('/settings/theme'), {
+        preserveScroll: true,
+        onSuccess: () => look.defaults(),
+    });
 }
 
-function pick(theme: number) {
-    router.put(u('/settings/theme'), { theme }, { preserveScroll: true });
+function revert(): void {
+    look.reset();
+    look.clearErrors();
 }
 </script>
 
@@ -29,37 +50,121 @@ function pick(theme: number) {
             <div class="c-head__sub">自分の画面だけに反映されます</div>
         </div>
     </div>
-    <section class="c-card p-settings__panel">
-        <div class="p-settings__head">
-            <h2 class="p-settings__h2">カラーテーマ</h2>
-            <span class="p-settings__sub"
-                >使用中：{{
-                    themeLabel(current)
-                }}
-                ・ 選ぶとすぐに切り替わります</span
+    <div class="p-settings">
+        <section class="p-settings__section">
+            <h2 class="p-settings__title">外観</h2>
+
+            <div
+                class="p-settings__group"
+                role="radiogroup"
+                aria-labelledby="theme-mode"
             >
-        </div>
-        <div class="p-settings__grid">
-            <button
-                v-for="p in PALETTES"
-                :key="p.n"
-                type="button"
-                class="p-settings__theme"
-                :class="{ 'is-current': p.n === current }"
-                :aria-pressed="p.n === current"
-                @click="pick(p.n)"
-            >
-                <ThemePreview :theme="p.n" />
-                <span class="p-settings__theme-foot">
-                    <span>{{ themeLabel(p.n) }}</span>
-                    <span class="p-settings__theme-tone">{{
-                        dark(p.bg) ? '暗め' : '明るめ'
-                    }}</span>
-                    <span v-if="p.n === current" class="p-settings__theme-state"
-                        >使用中</span
+                <h3 id="theme-mode" class="p-settings__label">表示モード</h3>
+                <div class="p-settings__modes">
+                    <label
+                        v-for="mode in modes"
+                        :key="mode.value"
+                        class="p-settings__mode"
+                        :class="{ 'is-on': look.mode === mode.value }"
                     >
-                </span>
+                        <input
+                            v-model="look.mode"
+                            type="radio"
+                            name="theme-mode"
+                            :value="mode.value"
+                            class="p-settings__radio"
+                        />
+                        <Icon :name="mode.icon" :size="24" />
+                        <span class="p-settings__mode-label">{{
+                            mode.label
+                        }}</span>
+                    </label>
+                </div>
+            </div>
+
+            <div
+                class="p-settings__group"
+                role="radiogroup"
+                aria-labelledby="theme-accent"
+            >
+                <h3 id="theme-accent" class="p-settings__label">
+                    テーマカラー
+                </h3>
+                <div class="p-settings__swatches">
+                    <label
+                        v-for="swatch in SWATCHES"
+                        :key="swatch.color"
+                        class="p-settings__swatch"
+                        :style="{ background: swatch.color }"
+                        :title="swatch.name"
+                    >
+                        <input
+                            v-model="look.accent"
+                            type="radio"
+                            name="theme-accent"
+                            :value="swatch.color"
+                            class="p-settings__radio"
+                            :aria-label="swatch.name"
+                        />
+                        <Icon
+                            name="check"
+                            :size="20"
+                            class="p-settings__swatch-mark"
+                        />
+                    </label>
+                </div>
+                <label class="p-settings__custom">
+                    カラーコード
+                    <span class="p-settings__hex">
+                        <span
+                            class="p-settings__sample"
+                            :style="{
+                                background: isHex(look.accent)
+                                    ? look.accent
+                                    : 'transparent',
+                            }"
+                        />
+                        <input
+                            v-model.trim="look.accent"
+                            type="text"
+                            maxlength="7"
+                            class="p-settings__hex-input"
+                            aria-label="色のコード"
+                            placeholder="#AAC8F0"
+                        />
+                    </span>
+                </label>
+                <span v-if="look.errors.accent" class="p-settings__error">{{
+                    look.errors.accent
+                }}</span>
+                <span v-else-if="!isHex(look.accent)" class="p-settings__error"
+                    >6 桁の色のコードを入れてください。</span
+                >
+            </div>
+        </section>
+
+        <div class="c-card p-settings__bar">
+            <span class="p-settings__bar-text">{{
+                look.isDirty ? '保存していない変更があります' : ''
+            }}</span>
+            <button
+                type="button"
+                class="c-btn p-settings__bar-revert"
+                :disabled="!look.isDirty || look.processing"
+                @click="revert"
+            >
+                元に戻す
+            </button>
+            <button
+                type="button"
+                class="c-btn c-btn--accent p-settings__bar-save"
+                :disabled="
+                    !look.isDirty || look.processing || !isHex(look.accent)
+                "
+                @click="save"
+            >
+                {{ look.processing ? '保存中…' : '変更を保存' }}
             </button>
         </div>
-    </section>
+    </div>
 </template>

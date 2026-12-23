@@ -91,10 +91,12 @@ class AuthTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $this->actingAs($user)->put('/settings/theme', ['theme' => 12])->assertRedirect();
-        $this->assertSame('12', $user->fresh()->theme);
+        $this->actingAs($user)->put('/settings/theme', ['mode' => 'dark', 'accent' => '#ffc400'])->assertSessionHasNoErrors();
+        $this->assertSame('dark', $user->fresh()->theme_mode);
+        $this->assertSame('#FFC400', $user->fresh()->theme_accent);
 
-        $this->actingAs($user)->put('/settings/theme', ['theme' => 18])->assertSessionHasErrors('theme');
+        $this->actingAs($user)->put('/settings/theme', ['mode' => 'night', 'accent' => 'red'])->assertSessionHasErrors(['mode', 'accent']);
+        $this->assertSame('dark', $user->fresh()->theme_mode);
     }
 
     private function fakeGoogle(string $email, ?string $hd, bool $verified): void

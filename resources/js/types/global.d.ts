@@ -20,9 +20,13 @@ declare module '@inertiajs/core' {
                     id: number;
                     name: string;
                     email: string;
-                    theme: string;
                     isAdmin: boolean;
                 } | null;
+            };
+            theme: {
+                mode: 'light' | 'dark' | 'auto';
+                accent: string;
+                ink: string;
             };
             flash: { error: string | null };
             [key: string]: unknown;

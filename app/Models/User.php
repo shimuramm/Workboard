@@ -14,7 +14,7 @@ class User extends Authenticatable
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
 
-    protected $fillable = ['name', 'email', 'google_id', 'avatar', 'theme'];
+    protected $fillable = ['name', 'email', 'google_id', 'avatar', 'theme_mode', 'theme_accent'];
 
     protected $hidden = ['password', 'remember_token', 'backlog_access_token', 'backlog_refresh_token'];
 

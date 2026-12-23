@@ -38,7 +38,9 @@ class LoginController extends Controller
     {
         try {
             $google = Socialite::driver('google')->user();
-        } catch (Throwable) {
+        } catch (Throwable $e) {
+            report($e);
+
             return redirect()->route('login')->with('error', 'ログインできませんでした。もう一度お試しください。');
         }
 

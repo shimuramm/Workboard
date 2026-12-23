@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\Theme;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -46,10 +47,10 @@ class HandleInertiaRequests extends Middleware
                     'id' => $user->id,
                     'name' => $user->name,
                     'email' => $user->email,
-                    'theme' => $user->theme,
                     'isAdmin' => $user->is_admin,
                 ] : null,
             ],
+            'theme' => Theme::for($user),
             'flash' => [
                 'error' => $request->session()->get('error'),
             ],

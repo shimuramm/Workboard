@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\Theme;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -16,8 +17,15 @@ class SettingsController extends Controller
 
     public function updateTheme(Request $request): RedirectResponse
     {
-        $theme = $request->validate(['theme' => ['required', 'integer', 'min:0', 'max:17']])['theme'];
-        $request->user()->update(['theme' => (string) $theme]);
+        $data = $request->validate([
+            'mode' => ['required', 'in:'.implode(',', Theme::MODES)],
+            'accent' => ['required', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+        ], [], ['mode' => '表示モード', 'accent' => 'テーマカラー']);
+
+        $request->user()->update([
+            'theme_mode' => $data['mode'],
+            'theme_accent' => strtoupper($data['accent']),
+        ]);
 
         return back();
     }

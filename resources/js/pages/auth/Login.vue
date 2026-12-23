@@ -1,12 +1,10 @@
 <script setup lang="ts">
 import { Head, router, usePage } from '@inertiajs/vue3';
 import { computed } from 'vue';
-import { cssVars, derive, palette } from '@/lib/theme';
 import { u } from '@/lib/url';
 
 defineProps<{ domain: string; googleReady: boolean; devUsers: string[] }>();
 
-const vars = cssVars(derive(palette(null)));
 const error = computed(() => usePage().props.flash.error);
 
 function devLogin(index: number) {
@@ -17,7 +15,7 @@ function devLogin(index: number) {
 <template>
     <Head title="ログイン" />
 
-    <div class="p-login" :style="vars">
+    <div class="p-login">
         <div class="p-login__logo">
             <span class="p-login__mark" aria-hidden="true">W</span>
             <span>Workboard</span>

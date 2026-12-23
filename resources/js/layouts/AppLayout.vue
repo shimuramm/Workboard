@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import { Link, router, usePage } from '@inertiajs/vue3';
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
 import Icon from '@/components/Icon.vue';
-import { cssVars, derive, palette } from '@/lib/theme';
+import { applyTheme } from '@/lib/theme';
 import { u } from '@/lib/url';
 
 const page = usePage();
 const user = computed(() => page.props.auth.user);
-const vars = computed(() => cssVars(derive(palette(user.value?.theme))));
+
+watch(
+    () => page.props.theme,
+    (theme) => theme && applyTheme(theme.mode, theme.accent),
+    { immediate: true },
+);
 const error = computed(() => page.props.flash.error);
 
 const items = [
@@ -29,7 +34,7 @@ function logout() {
 </script>
 
 <template>
-    <div class="wb" :style="vars">
+    <div class="wb">
         <aside class="wb-side">
             <div class="wb-logo">
                 <span class="wb-logo__mark" aria-hidden="true">W</span>

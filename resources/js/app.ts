@@ -7,6 +7,11 @@ void createInertiaApp({
     title: (title) => (title ? `${title} - ${appName}` : appName),
     layout: (name) => (name.startsWith('auth/') ? null : AppLayout),
     progress: {
-        color: '#6246ea',
+        color:
+            (typeof document !== 'undefined' &&
+                getComputedStyle(document.documentElement)
+                    .getPropertyValue('--accent')
+                    .trim()) ||
+            '#AAC8F0',
     },
 });

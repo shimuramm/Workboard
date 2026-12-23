@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<html lang="ja">
+@php($theme = \App\Services\Theme::for(auth()->user()))
+<html lang="ja" data-theme="{{ $theme['mode'] }}" style="--accent: {{ $theme['accent'] }}; --accent-text: {{ $theme['ink'] }};">
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
