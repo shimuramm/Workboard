@@ -49,9 +49,6 @@ const listTitle = computed(
     <div class="c-head">
         <div class="c-head__main">
             <h1 class="c-head__title">共有広場</h1>
-            <div class="c-head__sub">
-                Claude で作ったものや設定ファイルを、みんなで持ち寄る場所
-            </div>
         </div>
         <label class="c-search">
             <Icon name="search" />

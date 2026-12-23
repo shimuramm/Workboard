@@ -6,15 +6,15 @@ export interface Theme {
     ink: string;
 }
 
-export const ACCENT = '#AAC8F0';
+export const ACCENT = '#A6C8F6';
 
 export const SWATCHES = [
-    { name: '青', color: '#AAC8F0' },
-    { name: '紫', color: '#CCBDEA' },
-    { name: 'ピンク', color: '#E7B5CB' },
-    { name: 'オレンジ', color: '#E8BB9E' },
-    { name: '黄', color: '#D2C696' },
-    { name: '緑', color: '#A5D3B3' },
+    { name: '青', color: '#A6C8F6' },
+    { name: '紫', color: '#CDBCEF' },
+    { name: 'ピンク', color: '#ECB2CC' },
+    { name: 'オレンジ', color: '#EDB998' },
+    { name: '黄', color: '#D4C68E' },
+    { name: '緑', color: '#9FD5B0' },
 ] as const;
 
 export function isHex(value: string): boolean {

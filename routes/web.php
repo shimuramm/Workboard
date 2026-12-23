@@ -21,7 +21,7 @@ Route::middleware('auth')->group(function () {
     Route::get('board', [BoardController::class, 'show'])->name('board');
     Route::post('board/refresh', [BoardController::class, 'refresh'])->middleware('throttle:6,1')->name('board.refresh');
 
-    Route::get('connect', [ConnectController::class, 'show'])->name('connect');
+    Route::get('connect', fn () => redirect()->to(route('settings').'#connect'))->name('connect');
     Route::get('connect/backlog/redirect', [ConnectController::class, 'backlogRedirect'])->name('connect.backlog.redirect');
     Route::get('connect/backlog/callback', [ConnectController::class, 'backlogCallback'])->name('connect.backlog.callback');
     Route::delete('connect/backlog', [ConnectController::class, 'backlogDisconnect'])->name('connect.backlog.disconnect');

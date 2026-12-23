@@ -8,7 +8,7 @@ class Theme
 {
     public const MODES = ['light', 'dark', 'auto'];
 
-    public const ACCENT = '#AAC8F0';
+    public const ACCENT = '#A6C8F6';
 
     /**
      * @return array{mode: string, accent: string, ink: string}

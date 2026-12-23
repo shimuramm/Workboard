@@ -27,7 +27,7 @@ class BoardTest extends TestCase
         $user = User::factory()->create();
 
         $this->actingAs($user)->get('/')->assertRedirect('/board');
-        $this->actingAs($user)->get('/connect')->assertOk();
+        $this->actingAs($user)->get('/connect')->assertRedirect(route('settings').'#connect');
         $this->actingAs($user)->get('/settings')->assertOk();
         $this->actingAs($user)->get('/shares')->assertOk();
         $this->actingAs($user)->get('/shares/create')->assertOk();

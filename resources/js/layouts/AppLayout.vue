@@ -18,7 +18,6 @@ const error = computed(() => page.props.flash.error);
 const items = [
     { href: '/board', label: '対応状況', icon: 'board', match: '/board' },
     { href: '/shares', label: '共有広場', icon: 'folder', match: '/shares' },
-    { href: '/connect', label: '連携設定', icon: 'link', match: '/connect' },
     { href: '/settings', label: '設定', icon: 'gear', match: '/settings' },
 ];
 
@@ -49,7 +48,9 @@ function logout() {
                     :class="{ 'is-current': current(item.match) }"
                     :aria-current="current(item.match) ? 'page' : undefined"
                 >
-                    <Icon :name="item.icon" />
+                    <span class="wb-nav__icon"
+                        ><Icon :name="item.icon" :size="16"
+                    /></span>
                     <span>{{ item.label }}</span>
                 </Link>
             </nav>

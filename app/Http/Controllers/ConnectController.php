@@ -6,27 +6,10 @@ use App\Services\Backlog;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
-use Inertia\Inertia;
-use Inertia\Response;
 use Throwable;
 
 class ConnectController extends Controller
 {
-    public function show(Request $request): Response
-    {
-        $user = $request->user();
-        $backlog = Backlog::for($user);
-
-        return Inertia::render('Connect', [
-            'backlog' => [
-                'domain' => Backlog::domain(),
-                'mode' => Backlog::usesOAuth() ? 'oauth' : (Backlog::usesSharedKey() ? 'shared' : 'none'),
-                'connected' => $backlog->ready(),
-                'fetchedAt' => $backlog->cached()['fetchedAt'] ?? null,
-            ],
-        ]);
-    }
-
     public function backlogRedirect(Request $request): RedirectResponse
     {
         abort_unless(Backlog::usesOAuth(), 404);
@@ -44,7 +27,7 @@ class ConnectController extends Controller
         $state = $request->session()->pull('backlog_oauth_state');
 
         if (! $state || ! hash_equals($state, (string) $request->query('state')) || blank($request->query('code'))) {
-            return redirect()->route('connect')->with('error', 'Backlog と連携できませんでした。');
+            return redirect()->to(route('settings').'#connect')->with('error', 'Backlog と連携できませんでした。');
         }
 
         try {
@@ -56,10 +39,10 @@ class ConnectController extends Controller
         } catch (Throwable $e) {
             report($e);
 
-            return redirect()->route('connect')->with('error', 'Backlog と連携できませんでした。');
+            return redirect()->to(route('settings').'#connect')->with('error', 'Backlog と連携できませんでした。');
         }
 
-        return redirect()->route('connect');
+        return redirect()->to(route('settings').'#connect');
     }
 
     public function backlogDisconnect(Request $request): RedirectResponse
@@ -75,6 +58,6 @@ class ConnectController extends Controller
             'backlog_connected_at' => null,
         ])->save();
 
-        return redirect()->route('connect');
+        return redirect()->to(route('settings').'#connect');
     }
 }

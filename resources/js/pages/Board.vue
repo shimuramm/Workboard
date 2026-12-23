@@ -2,7 +2,7 @@
 import { Head, Link, router } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 import Icon from '@/components/Icon.vue';
-import { monthDayTime, shortDate } from '@/lib/format';
+import { dateTime, shortDate } from '@/lib/format';
 import { u } from '@/lib/url';
 
 type Issue = {
@@ -278,11 +278,7 @@ function refresh() {
         <div class="c-head__main">
             <h1 class="c-head__title">対応状況</h1>
             <div v-if="board" class="c-head__sub">
-                {{ monthDayTime(board.fetchedAt) }} 時点<template
-                    v-if="recentOnly"
-                >
-                    ・ 最近動いた課題を表示中</template
-                >
+                最終更新 {{ dateTime(board.fetchedAt) }}
             </div>
         </div>
         <template v-if="board">
@@ -310,7 +306,7 @@ function refresh() {
 
     <section v-if="!ready" class="c-card p-board__empty">
         <div>Backlog と連携すると、ここに課題が表示されます。</div>
-        <Link :href="u('/connect')" class="c-btn c-btn--primary"
+        <Link :href="u('/settings#connect')" class="c-btn c-btn--primary"
             >連携設定を開く</Link
         >
     </section>

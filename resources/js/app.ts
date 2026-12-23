@@ -12,6 +12,6 @@ void createInertiaApp({
                 getComputedStyle(document.documentElement)
                     .getPropertyValue('--accent')
                     .trim()) ||
-            '#AAC8F0',
+            '#A6C8F6',
     },
 });
