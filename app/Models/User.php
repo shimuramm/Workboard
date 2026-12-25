@@ -14,7 +14,7 @@ class User extends Authenticatable
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
 
-    protected $fillable = ['name', 'email', 'google_id', 'avatar', 'theme_mode', 'theme_accent'];
+    protected $fillable = ['name', 'email', 'google_id', 'avatar', 'theme_mode', 'board_hidden_members', 'board_member_order'];
 
     protected $hidden = ['password', 'remember_token', 'backlog_access_token', 'backlog_refresh_token'];
 
@@ -22,6 +22,8 @@ class User extends Authenticatable
     {
         return [
             'email_verified_at' => 'datetime',
+            'board_hidden_members' => 'array',
+            'board_member_order' => 'array',
             'password' => 'hashed',
             'is_admin' => 'boolean',
             'backlog_access_token' => 'encrypted',

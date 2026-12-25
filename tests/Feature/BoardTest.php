@@ -39,6 +39,7 @@ class BoardTest extends TestCase
             'services.backlog.domain' => 'example.backlog.com',
             'services.backlog.api_key' => 'test-key',
             'services.backlog.client_id' => null,
+            'workboard.allowed_domain' => 'etb-rights.com',
         ]);
         Http::preventStrayRequests();
         Http::fake([
@@ -48,7 +49,10 @@ class BoardTest extends TestCase
             ]),
             'example.backlog.com/api/v2/issues*' => Http::response([[
                 'issueKey' => 'AAA-1', 'summary' => '修正', 'projectId' => 1, 'status' => ['name' => '処理中'],
-                'assignee' => ['id' => 7, 'name' => '担当者B'], 'dueDate' => '2026-12-20T00:00:00Z', 'updated' => '2026-12-18T01:00:00Z',
+                'assignee' => ['id' => 7, 'name' => '担当者B', 'mailAddress' => 'b@etb-rights.com'], 'dueDate' => '2026-12-20T00:00:00Z', 'updated' => '2026-12-18T01:00:00Z',
+            ], [
+                'issueKey' => 'AAA-2', 'summary' => '確認', 'projectId' => 1, 'status' => ['name' => '処理中'],
+                'assignee' => ['id' => 9, 'name' => '社外の人', 'mailAddress' => 'c@example.com'], 'dueDate' => null, 'updated' => '2026-12-18T01:00:00Z',
             ]]),
             'example.backlog.com/api/v2/users/myself*' => Http::response(['id' => 7]),
         ]);
@@ -67,6 +71,46 @@ class BoardTest extends TestCase
             ->where('board.issues.0.key', 'AAA-1')
             ->where('board.issues.0.project', '案件A')
             ->where('board.issues.0.dueDate', '2026-12-20'));
+    }
+
+    public function test_icon_is_read_from_backlog_and_cached(): void
+    {
+        config([
+            'services.backlog.domain' => 'example.backlog.com',
+            'services.backlog.api_key' => 'test-key',
+            'services.backlog.client_id' => null,
+        ]);
+        Http::preventStrayRequests();
+        Http::fake([
+            'example.backlog.com/api/v2/users/7/icon*' => Http::response('PNG', 200, ['Content-Type' => 'image/png']),
+            'example.backlog.com/api/v2/users/8/icon*' => Http::response(['errors' => []], 404),
+        ]);
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->get('/board/icon/7')->assertOk()->assertHeader('Content-Type', 'image/png')->assertContent('PNG');
+        $this->actingAs($user)->get('/board/icon/7')->assertOk();
+        Http::assertSentCount(1);
+
+        $this->actingAs($user)->get('/board/icon/8')->assertNotFound();
+    }
+
+    public function test_hidden_members_are_saved_per_user(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->put('/board/members', ['hidden' => ['7', 'none', '7']])->assertSessionHasNoErrors();
+        $this->assertSame(['7', 'none'], $user->fresh()->board_hidden_members);
+
+        $this->actingAs($user)->put('/board/members', ['hidden' => ['abc']])->assertSessionHasErrors('hidden.0');
+        $this->assertSame(['7', 'none'], $user->fresh()->board_hidden_members);
+
+        $this->actingAs($user)->put('/board/members', ['order' => ['9', '7', 'none']])->assertSessionHasNoErrors();
+        $this->assertSame(['9', '7', 'none'], $user->fresh()->board_member_order);
+        $this->assertSame(['7', 'none'], $user->fresh()->board_hidden_members);
+
+        $this->actingAs($user)->put('/board/members', ['hidden' => [], 'order' => []])->assertSessionHasNoErrors();
+        $this->assertSame([], $user->fresh()->board_hidden_members);
+        $this->assertSame([], $user->fresh()->board_member_order);
     }
 
     public function test_refresh_failure_shows_message_without_leaking_key(): void

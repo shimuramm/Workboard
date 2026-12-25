@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { Head, Link, router } from '@inertiajs/vue3';
-import { computed, ref } from 'vue';
+import { Link, router } from '@inertiajs/vue3';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import Icon from '@/components/Icon.vue';
-import { dateTime, shortDate } from '@/lib/format';
+import PageHead from '@/components/PageHead.vue';
+import { shortDate } from '@/lib/format';
 import { u } from '@/lib/url';
 
 type Issue = {
@@ -21,47 +22,68 @@ type Row = {
     id: string;
     name: string;
     me: boolean;
+    hidden: boolean;
     total: number;
     over: number;
     cells: number[];
 };
 
-const { ready, board, hiddenStatuses } = defineProps<{
-    ready: boolean;
-    board: {
-        fetchedAt: string;
-        domain: string;
-        me: number | null;
-        issues: Issue[];
-    } | null;
-    myName: string;
-    hiddenStatuses: string[];
-}>();
+const { ready, board, hiddenStatuses, hiddenMembers, memberOrder } =
+    defineProps<{
+        ready: boolean;
+        board: {
+            fetchedAt: string;
+            domain: string;
+            me: number | null;
+            issues: Issue[];
+        } | null;
+        myName: string;
+        hiddenStatuses: string[];
+        hiddenMembers: string[];
+        memberOrder: string[];
+    }>();
 
 const NONE = 'none';
-const OTHER = 'その他';
-const MAX_COLUMNS = 6;
-const MAX_STATUSES = 6;
 const LIST_SIZE = 5;
-const RECENT_DAYS = 30;
 const DAY = 86400000;
 
 const now = new Date();
 const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 const soonLimit = new Date(now.getTime() + 7 * DAY).toISOString().slice(0, 10);
-const recentLimit = now.getTime() - RECENT_DAYS * DAY;
 
 const query = ref('');
-const overdueOnly = ref(false);
-const recentOnly = ref(true);
 const statusOff = ref<Record<string, boolean>>(
     Object.fromEntries(hiddenStatuses.map((s) => [s, true])),
 );
+const broken = ref<Record<string, boolean>>({});
+const hiddenIds = ref<string[]>([...hiddenMembers]);
+const order = ref<string[]>([...memberOrder]);
+const dragging = ref<string | null>(null);
 const picked = ref<{ row: string; column: string } | null>(null);
 const showAll = ref(false);
 const loading = ref(false);
+const statusOpen = ref(false);
+const statusBox = ref<HTMLElement | null>(null);
 
 const issues = computed(() => board?.issues ?? []);
+
+const syncText = computed(() => {
+    if (!ready) {
+        return 'Backlog がまだつながっていません';
+    }
+
+    if (!board) {
+        return 'まだ更新していません';
+    }
+
+    const at = new Date(board.fetchedAt);
+    const pad = (value: number) => String(value).padStart(2, '0');
+    const time = `${pad(at.getHours())}:${pad(at.getMinutes())}`;
+
+    return at.toDateString() === now.toDateString()
+        ? `sync ${time}`
+        : `sync ${pad(at.getMonth() + 1)}/${pad(at.getDate())} ${time}`;
+});
 
 function isOver(issue: Issue): boolean {
     return issue.dueDate !== null && issue.dueDate < today;
@@ -79,6 +101,21 @@ function rowId(issue: Issue): string {
     return issue.assigneeId === null ? NONE : String(issue.assigneeId);
 }
 
+const STATUS_GROUPS = [
+    /済|完了|クローズ|close|done/i,
+    /ペンディング|保留|待ち|pending|hold/i,
+    /確認|レビュー|review/i,
+    /処理中|対応中|作業中|進行/,
+    /未対応|未着手|新規/,
+];
+const STATUS_ORDER = [4, 3, 2, 1, 0];
+
+function statusGroup(name: string): number {
+    const index = STATUS_GROUPS.findIndex((pattern) => pattern.test(name));
+
+    return index === -1 ? STATUS_ORDER.length : STATUS_ORDER[index];
+}
+
 const statuses = computed(() => {
     const counts = new Map<string, number>();
 
@@ -87,9 +124,30 @@ const statuses = computed(() => {
     }
 
     return [...counts.entries()]
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, MAX_STATUSES)
-        .map(([name]) => name);
+        .map(([name, count]) => ({ name, count, group: statusGroup(name) }))
+        .sort((a, b) => a.group - b.group || b.count - a.count)
+        .map((status, index, list) => ({
+            ...status,
+            first: index > 0 && list[index - 1].group !== status.group,
+        }));
+});
+
+const shownStatuses = computed(() =>
+    statuses.value.filter((status) => !statusOff.value[status.name]),
+);
+
+const statusLabel = computed(() => {
+    const shown = shownStatuses.value;
+
+    if (shown.length === statuses.value.length) {
+        return 'すべて';
+    }
+
+    if (shown.length === 0) {
+        return '選択なし';
+    }
+
+    return shown.map((status) => status.name).join(' / ');
 });
 
 const filtered = computed(() => {
@@ -98,21 +156,6 @@ const filtered = computed(() => {
     return issues.value.filter((issue) => {
         if (statusOff.value[issue.status]) {
             return false;
-        }
-
-        if (overdueOnly.value && !isOver(issue)) {
-            return false;
-        }
-
-        if (recentOnly.value) {
-            const recent =
-                issue.updated !== null &&
-                new Date(issue.updated).getTime() >= recentLimit;
-            const upcoming = issue.dueDate !== null && issue.dueDate >= today;
-
-            if (!recent && !upcoming) {
-                return false;
-            }
         }
 
         if (word === '') {
@@ -135,17 +178,13 @@ const columns = computed(() => {
         counts.set(issue.project, (counts.get(issue.project) ?? 0) + 1);
     }
 
-    const sorted = [...counts.entries()]
+    return [...counts.entries()]
         .sort((a, b) => b[1] - a[1])
         .map(([name]) => name);
-
-    return sorted.length > MAX_COLUMNS
-        ? [...sorted.slice(0, MAX_COLUMNS), OTHER]
-        : sorted;
 });
 
 function columnOf(issue: Issue): string {
-    return columns.value.includes(issue.project) ? issue.project : OTHER;
+    return issue.project;
 }
 
 const rows = computed<Row[]>(() => {
@@ -160,6 +199,7 @@ const rows = computed<Row[]>(() => {
                 id,
                 name: issue.assignee ?? '担当なし',
                 me: board?.me !== null && issue.assigneeId === board?.me,
+                hidden: hiddenIds.value.includes(id),
                 total: 0,
                 over: 0,
                 cells: columns.value.map(() => 0),
@@ -173,18 +213,20 @@ const rows = computed<Row[]>(() => {
     }
 
     const rank = (row: Row) => (row.me ? 0 : row.id === NONE ? 2 : 1);
+    const place = (row: Row) => {
+        const index = order.value.indexOf(row.id);
+
+        return index === -1 ? order.value.length : index;
+    };
 
     return [...map.values()].sort(
-        (a, b) => rank(a) - rank(b) || b.total - a.total,
+        (a, b) =>
+            Number(a.hidden) - Number(b.hidden) ||
+            place(a) - place(b) ||
+            rank(a) - rank(b) ||
+            b.total - a.total,
     );
 });
-
-const kpi = computed(() => ({
-    total: filtered.value.length,
-    people: rows.value.filter((row) => row.id !== NONE).length,
-    over: filtered.value.filter(isOver).length,
-    soon: filtered.value.filter(isSoon).length,
-}));
 
 const selection = computed(() => {
     const current = picked.value;
@@ -251,6 +293,99 @@ function pick(row: Row, index: number) {
     showAll.value = false;
 }
 
+function toggleMember(row: Row) {
+    hiddenIds.value = row.hidden
+        ? hiddenIds.value.filter((id) => id !== row.id)
+        : [...hiddenIds.value, row.id];
+
+    router.put(
+        u('/board/members'),
+        { hidden: hiddenIds.value },
+        { preserveScroll: true, preserveState: true },
+    );
+}
+
+function saveOrder() {
+    router.put(
+        u('/board/members'),
+        { order: order.value },
+        { preserveScroll: true, preserveState: true },
+    );
+}
+
+function moveTo(id: string, index: number) {
+    const shown = rows.value.filter((row) => !row.hidden).map((row) => row.id);
+    const from = shown.indexOf(id);
+
+    if (from === -1 || index < 0 || index >= shown.length || from === index) {
+        return false;
+    }
+
+    shown.splice(index, 0, ...shown.splice(from, 1));
+    order.value = [
+        ...shown,
+        ...order.value.filter((item) => !shown.includes(item)),
+    ];
+
+    return true;
+}
+
+function step(row: Row, amount: number) {
+    const shown = rows.value.filter((item) => !item.hidden);
+
+    if (moveTo(row.id, shown.indexOf(row) + amount)) {
+        saveOrder();
+    }
+}
+
+function dragStart(row: Row, event: DragEvent) {
+    dragging.value = row.id;
+
+    if (event.dataTransfer) {
+        const line = (event.target as HTMLElement).closest('tr');
+
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', row.id);
+
+        if (line) {
+            event.dataTransfer.setDragImage(line, 16, 20);
+        }
+    }
+}
+
+function dragOver(row: Row) {
+    if (dragging.value === null || row.hidden || row.id === dragging.value) {
+        return;
+    }
+
+    moveTo(
+        dragging.value,
+        rows.value.filter((item) => !item.hidden).indexOf(row),
+    );
+}
+
+function dragEnd() {
+    if (dragging.value !== null) {
+        dragging.value = null;
+        saveOrder();
+    }
+}
+
+function setAllStatuses(on: boolean) {
+    statusOff.value = Object.fromEntries(
+        statuses.value.map((status) => [status.name, !on]),
+    );
+}
+
+function closeStatus(event: Event) {
+    if (!statusBox.value?.contains(event.target as Node)) {
+        statusOpen.value = false;
+    }
+}
+
+onMounted(() => document.addEventListener('pointerdown', closeStatus));
+onBeforeUnmount(() => document.removeEventListener('pointerdown', closeStatus));
+
 function toggleStatus(status: string) {
     statusOff.value = {
         ...statusOff.value,
@@ -272,37 +407,31 @@ function refresh() {
 </script>
 
 <template>
-    <Head title="対応状況" />
-
-    <div class="c-head">
-        <div class="c-head__main">
-            <h1 class="c-head__title">対応状況</h1>
-            <div v-if="board" class="c-head__sub">
-                最終更新 {{ dateTime(board.fetchedAt) }}
-            </div>
-        </div>
-        <template v-if="board">
-            <label class="c-search">
-                <Icon name="search" />
-                <input
-                    v-model="query"
-                    type="search"
-                    aria-label="絞り込み"
-                    placeholder="課題・案件・担当者で絞り込み"
-                />
-            </label>
-            <button
-                type="button"
-                class="c-btn c-btn--primary"
-                :disabled="loading"
-                @click="refresh"
-            >
-                <Icon name="refresh" />{{
-                    loading ? '読み込み中…' : '最新にする'
-                }}
-            </button>
-        </template>
-    </div>
+    <PageHead title="対応状況">
+        <p class="c-head__sync" :class="{ 'is-ok': ready && board }">
+            {{ syncText }}
+        </p>
+        <button
+            type="button"
+            class="c-head__round"
+            :class="{ 'is-busy': loading }"
+            :disabled="loading || !ready"
+            :aria-label="loading ? '読み込み中' : '最新にする'"
+            :title="loading ? '読み込み中…' : '最新にする'"
+            @click="refresh"
+        >
+            <Icon name="refresh" :size="17" />
+        </button>
+        <label class="c-search">
+            <Icon name="search" :size="16" />
+            <input
+                v-model="query"
+                type="search"
+                aria-label="絞り込み"
+                placeholder="課題・案件・担当者で絞り込み"
+            />
+        </label>
+    </PageHead>
 
     <section v-if="!ready" class="c-card p-board__empty">
         <div>Backlog と連携すると、ここに課題が表示されます。</div>
@@ -329,61 +458,67 @@ function refresh() {
     </section>
 
     <template v-else>
-        <section class="c-card p-board__kpi">
-            <div class="p-board__kpi-item">
-                <div class="p-board__kpi-num">{{ kpi.total }}</div>
-                <div class="p-board__kpi-label">表示中の課題</div>
-            </div>
-            <div class="p-board__kpi-item">
-                <div class="p-board__kpi-num">{{ kpi.people }}</div>
-                <div class="p-board__kpi-label">担当者</div>
-            </div>
-            <div class="p-board__kpi-item">
-                <div class="p-board__kpi-num is-alert">{{ kpi.over }}</div>
-                <div class="p-board__kpi-label">期限切れ</div>
-            </div>
-            <div class="p-board__kpi-item">
-                <div class="p-board__kpi-num">{{ kpi.soon }}</div>
-                <div class="p-board__kpi-label">7日以内に期限</div>
-            </div>
-        </section>
-
         <div class="c-chips">
-            <button
-                v-for="status in statuses"
-                :key="status"
-                type="button"
-                class="c-btn"
-                :class="{ 'is-on': !statusOff[status] }"
-                :aria-pressed="!statusOff[status]"
-                @click="toggleStatus(status)"
+            <div
+                ref="statusBox"
+                class="c-select"
+                @keydown.esc="statusOpen = false"
             >
-                {{ status }}
-            </button>
-            <button
-                type="button"
-                class="c-btn"
-                :class="{ 'is-on': overdueOnly }"
-                :aria-pressed="overdueOnly"
-                @click="overdueOnly = !overdueOnly"
-            >
-                期限切れだけ
-            </button>
-            <button
-                type="button"
-                class="c-btn c-chips__end"
-                :class="{ 'is-on': recentOnly }"
-                :aria-pressed="recentOnly"
-                @click="recentOnly = !recentOnly"
-            >
-                最近動いた課題だけ
-            </button>
+                <button
+                    type="button"
+                    class="c-btn c-select__button"
+                    :aria-expanded="statusOpen"
+                    aria-controls="status-menu"
+                    @click="statusOpen = !statusOpen"
+                >
+                    <span class="c-select__label">状態</span>
+                    <span class="c-select__value">{{ statusLabel }}</span>
+                    <Icon name="down" :size="16" />
+                </button>
+                <div
+                    v-show="statusOpen"
+                    id="status-menu"
+                    class="c-select__menu"
+                    role="group"
+                    aria-label="表示する状態"
+                >
+                    <label
+                        v-for="status in statuses"
+                        :key="status.name"
+                        class="c-select__item"
+                        :class="{ 'is-first': status.first }"
+                    >
+                        <input
+                            type="checkbox"
+                            :checked="!statusOff[status.name]"
+                            @change="toggleStatus(status.name)"
+                        />
+                        <span class="c-select__name">{{ status.name }}</span>
+                        <span class="c-select__count">{{ status.count }}</span>
+                    </label>
+                    <div class="c-select__foot">
+                        <button
+                            type="button"
+                            class="c-text-btn"
+                            @click="setAllStatuses(true)"
+                        >
+                            すべて選ぶ
+                        </button>
+                        <button
+                            type="button"
+                            class="c-text-btn"
+                            @click="setAllStatuses(false)"
+                        >
+                            すべて外す
+                        </button>
+                    </div>
+                </div>
+            </div>
         </div>
 
         <div class="p-board__cols">
             <section class="c-card p-board__matrix">
                 <div class="p-board__matrix-head">
-                    <h2 class="p-board__h2">誰が・どの案件を</h2>
                     <div class="p-board__legend">
                         <span><i style="background: var(--h1)"></i>1〜2</span>
                         <span><i style="background: var(--h2)"></i>3〜7</span>
@@ -408,10 +543,47 @@ function refresh() {
                             </tr>
                         </thead>
                         <tbody>
-                            <tr v-for="row in rows" :key="row.id">
+                            <tr
+                                v-for="row in rows"
+                                :key="row.id"
+                                :class="{
+                                    'is-hidden': row.hidden,
+                                    'is-dragging': dragging === row.id,
+                                }"
+                                @dragover.prevent="dragOver(row)"
+                                @drop.prevent
+                            >
                                 <th scope="row">
                                     <div class="p-board__person">
+                                        <button
+                                            type="button"
+                                            class="p-board__grip"
+                                            :disabled="row.hidden"
+                                            :draggable="!row.hidden"
+                                            :aria-label="`${row.name} の順番を変える（上下の矢印キーでも動かせます）`"
+                                            title="ドラッグで並べ替え"
+                                            @dragstart="dragStart(row, $event)"
+                                            @dragend="dragEnd"
+                                            @keydown.up.prevent="step(row, -1)"
+                                            @keydown.down.prevent="step(row, 1)"
+                                        >
+                                            <Icon name="grip" :size="16" />
+                                        </button>
+                                        <img
+                                            v-if="
+                                                row.id !== NONE &&
+                                                !broken[row.id]
+                                            "
+                                            :src="u(`/board/icon/${row.id}`)"
+                                            width="28"
+                                            height="28"
+                                            alt=""
+                                            loading="lazy"
+                                            class="c-avatar c-avatar--image"
+                                            @error="broken[row.id] = true"
+                                        />
                                         <span
+                                            v-else
                                             class="c-avatar"
                                             :class="{ 'is-me': row.me }"
                                             aria-hidden="true"
@@ -421,7 +593,33 @@ function refresh() {
                                                     : row.name.slice(0, 1)
                                             }}</span
                                         >
-                                        <span>{{ row.name }}</span>
+                                        <span class="p-board__name">{{
+                                            row.name
+                                        }}</span>
+                                        <button
+                                            type="button"
+                                            class="p-board__hide"
+                                            :aria-label="
+                                                row.hidden
+                                                    ? `${row.name} を表示する`
+                                                    : `${row.name} を非表示にする`
+                                            "
+                                            :title="
+                                                row.hidden
+                                                    ? '表示する'
+                                                    : '非表示にする'
+                                            "
+                                            @click="toggleMember(row)"
+                                        >
+                                            <Icon
+                                                :name="
+                                                    row.hidden
+                                                        ? 'eye-off'
+                                                        : 'eye'
+                                                "
+                                                :size="16"
+                                            />
+                                        </button>
                                     </div>
                                 </th>
                                 <td class="is-right">

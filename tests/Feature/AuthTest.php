@@ -91,11 +91,10 @@ class AuthTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $this->actingAs($user)->put('/settings/theme', ['mode' => 'dark', 'accent' => '#ffc400'])->assertSessionHasNoErrors();
+        $this->actingAs($user)->put('/settings/theme', ['mode' => 'dark'])->assertSessionHasNoErrors();
         $this->assertSame('dark', $user->fresh()->theme_mode);
-        $this->assertSame('#FFC400', $user->fresh()->theme_accent);
 
-        $this->actingAs($user)->put('/settings/theme', ['mode' => 'night', 'accent' => 'red'])->assertSessionHasErrors(['mode', 'accent']);
+        $this->actingAs($user)->put('/settings/theme', ['mode' => 'night'])->assertSessionHasErrors(['mode']);
         $this->assertSame('dark', $user->fresh()->theme_mode);
     }
 

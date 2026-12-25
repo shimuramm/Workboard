@@ -9,13 +9,17 @@ use Illuminate\Support\Facades\Storage;
 
 class Share extends Model
 {
-    public const KINDS = ['work', 'claude_md', 'skill', 'link'];
+    public const KINDS = ['work', 'template', 'manual', 'prompt', 'claude_md', 'skill', 'link', 'other'];
 
     public const TEXT_EXTENSIONS = ['md', 'txt', 'html', 'htm', 'css', 'scss', 'js', 'ts', 'json', 'svg', 'vue', 'yml', 'yaml'];
 
     public const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp'];
 
     public const VIDEO_EXTENSIONS = ['mp4', 'webm', 'mov'];
+
+    public const BODY_KINDS = ['manual', 'prompt', 'claude_md'];
+
+    public const URL_KINDS = ['link', 'other'];
 
     private const TEXT_LIMIT = 200000;
 

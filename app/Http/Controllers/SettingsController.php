@@ -29,13 +29,9 @@ class SettingsController extends Controller
     {
         $data = $request->validate([
             'mode' => ['required', 'in:'.implode(',', Theme::MODES)],
-            'accent' => ['required', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
-        ], [], ['mode' => '表示モード', 'accent' => 'テーマカラー']);
+        ], [], ['mode' => 'テーマ']);
 
-        $request->user()->update([
-            'theme_mode' => $data['mode'],
-            'theme_accent' => strtoupper($data['accent']),
-        ]);
+        $request->user()->update(['theme_mode' => $data['mode']]);
 
         return back();
     }

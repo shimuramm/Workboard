@@ -21,12 +21,11 @@ declare module '@inertiajs/core' {
                     name: string;
                     email: string;
                     isAdmin: boolean;
+                    backlogId: number | null;
                 } | null;
             };
             theme: {
                 mode: 'light' | 'dark' | 'auto';
-                accent: string;
-                ink: string;
             };
             flash: { error: string | null };
             [key: string]: unknown;

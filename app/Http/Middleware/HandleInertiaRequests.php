@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\Backlog;
 use App\Services\Theme;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -48,6 +49,7 @@ class HandleInertiaRequests extends Middleware
                     'name' => $user->name,
                     'email' => $user->email,
                     'isAdmin' => $user->is_admin,
+                    'backlogId' => Backlog::for($user)->me(),
                 ] : null,
             ],
             'theme' => Theme::for($user),

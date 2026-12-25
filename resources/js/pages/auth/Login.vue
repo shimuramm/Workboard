@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head, router, usePage } from '@inertiajs/vue3';
 import { computed } from 'vue';
+import AppLogo from '@/components/AppLogo.vue';
 import { u } from '@/lib/url';
 
 defineProps<{ domain: string; googleReady: boolean; devUsers: string[] }>();
@@ -17,7 +18,7 @@ function devLogin(index: number) {
 
     <div class="p-login">
         <div class="p-login__logo">
-            <span class="p-login__mark" aria-hidden="true">W</span>
+            <AppLogo :size="34" class="p-login__mark" />
             <span>Workboard</span>
         </div>
         <div class="c-card p-login__card">

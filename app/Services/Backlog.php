@@ -77,6 +77,10 @@ class Backlog
             $page = $this->get('/issues', "{$statusQuery}&count=".self::PAGE_SIZE."&offset={$offset}&sort=updated&order=desc");
 
             foreach ($page as $issue) {
+                if (! self::inHouse($issue['assignee'] ?? null)) {
+                    continue;
+                }
+
                 $issues[] = [
                     'key' => $issue['issueKey'],
                     'summary' => $issue['summary'],
@@ -103,13 +107,61 @@ class Backlog
         ];
 
         Cache::forever($this->cacheKey(), $data);
+        Cache::forever($this->cacheKey().'.me', $data['me']);
 
         return $data;
+    }
+
+    public function me(): ?int
+    {
+        return $this->ready() ? Cache::get($this->cacheKey().'.me') : null;
+    }
+
+    /**
+     * @return array{type: string, body: string}|null
+     */
+    public function icon(int $userId): ?array
+    {
+        $key = 'backlog.icon.'.self::domain().'.'.$userId;
+        $icon = Cache::get($key);
+
+        if ($icon !== null) {
+            return $icon ?: null;
+        }
+
+        $query = self::usesSharedKey() ? '?apiKey='.urlencode(config('services.backlog.api_key')) : '';
+
+        try {
+            $response = $this->request()->get('https://'.self::domain()."/api/v2/users/{$userId}/icon".$query);
+        } catch (ConnectionException) {
+            return null;
+        }
+
+        $type = (string) $response->header('Content-Type');
+        $icon = $response->successful() && str_starts_with($type, 'image/')
+            ? ['type' => $type, 'body' => base64_encode($response->body())]
+            : [];
+
+        Cache::put($key, $icon, now()->addDay());
+
+        return $icon ?: null;
+    }
+
+    private static function inHouse(?array $assignee): bool
+    {
+        $domain = config('workboard.allowed_domain');
+
+        if ($assignee === null || blank($domain)) {
+            return true;
+        }
+
+        return str_ends_with(strtolower((string) ($assignee['mailAddress'] ?? '')), '@'.strtolower($domain));
     }
 
     public function forget(): void
     {
         Cache::forget($this->cacheKey());
+        Cache::forget($this->cacheKey().'.me');
     }
 
     private function cacheKey(): string

@@ -1,20 +1,14 @@
 <script setup lang="ts">
-import { Link, router } from '@inertiajs/vue3';
+import { Link } from '@inertiajs/vue3';
 import Icon from '@/components/Icon.vue';
+import ShareFav from '@/components/ShareFav.vue';
 import ShareThumb from '@/components/ShareThumb.vue';
 import { monthDay } from '@/lib/format';
+import { kindOf } from '@/lib/share';
 import type { ShareCard } from '@/lib/share';
 import { u } from '@/lib/url';
 
 const { share } = defineProps<{ share: ShareCard }>();
-
-function toggleFavorite() {
-    router.post(
-        u(`/shares/${share.id}/favorite`),
-        {},
-        { preserveScroll: true },
-    );
-}
 </script>
 
 <template>
@@ -35,11 +29,16 @@ function toggleFavorite() {
             />
         </Link>
         <div class="c-share-card__body">
-            <Link
-                :href="u(`/shares/${share.id}`)"
-                class="c-share-card__title"
-                >{{ share.title }}</Link
-            >
+            <span class="c-share-card__head">
+                <span class="c-kind-icon" :title="kindOf(share.kind).label"
+                    ><Icon :name="kindOf(share.kind).icon" :size="12"
+                /></span>
+                <Link
+                    :href="u(`/shares/${share.id}`)"
+                    class="c-share-card__title u-ellipsis"
+                    >{{ share.title }}</Link
+                >
+            </span>
             <span class="c-share-card__desc u-ellipsis">{{
                 share.description
             }}</span>
@@ -47,20 +46,7 @@ function toggleFavorite() {
                 <span class="c-share-card__by u-ellipsis"
                     >{{ share.by }} ・ {{ monthDay(share.date) }}</span
                 >
-                <button
-                    type="button"
-                    class="c-fav"
-                    :class="{ 'is-on': share.favorite }"
-                    :aria-label="
-                        share.favorite
-                            ? 'お気に入りから外す'
-                            : 'お気に入りに入れる'
-                    "
-                    :aria-pressed="share.favorite"
-                    @click="toggleFavorite"
-                >
-                    <Icon name="star" :size="14" />{{ share.favorites }}
-                </button>
+                <ShareFav :share="share" />
             </span>
         </div>
     </article>

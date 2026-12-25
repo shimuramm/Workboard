@@ -1,7 +1,16 @@
-export type Kind = 'work' | 'claude_md' | 'skill' | 'link';
+export type Kind =
+    | 'work'
+    | 'template'
+    | 'manual'
+    | 'prompt'
+    | 'claude_md'
+    | 'skill'
+    | 'link'
+    | 'other';
 
 export type ShareCard = {
     id: number;
+    folderId: number | null;
     kind: Kind;
     title: string;
     description: string | null;
@@ -18,6 +27,24 @@ export type ShareCard = {
     pinned: boolean;
 };
 
+export type FolderCard = {
+    id: number;
+    name: string;
+    count: number;
+    folders: number;
+    updated: string;
+    thumbs: { kind: Kind; coverUrl: string | null }[];
+};
+
+export type FolderRow = {
+    id: number;
+    name: string;
+    depth: number;
+    path: string;
+};
+
+export type FolderCrumb = { id: number; name: string };
+
 export const KINDS: {
     value: Kind;
     label: string;
@@ -31,6 +58,24 @@ export const KINDS: {
         icon: 'play',
     },
     {
+        value: 'template',
+        label: 'テンプレート',
+        hint: 'コード・デザイン・動画',
+        icon: 'template',
+    },
+    {
+        value: 'manual',
+        label: '手順書',
+        hint: '繰り返す作業の進め方',
+        icon: 'steps',
+    },
+    {
+        value: 'prompt',
+        label: 'プロンプト',
+        hint: 'うまくいった頼み方',
+        icon: 'chat',
+    },
+    {
         value: 'claude_md',
         label: 'CLAUDE.md',
         hint: 'Claude への指示書',
@@ -38,7 +83,7 @@ export const KINDS: {
     },
     {
         value: 'skill',
-        label: 'スキル',
+        label: 'Skills',
         hint: '作業手順のまとめ',
         icon: 'command',
     },
@@ -47,6 +92,12 @@ export const KINDS: {
         label: 'URL・メモ',
         hint: 'リンクや覚え書き',
         icon: 'link',
+    },
+    {
+        value: 'other',
+        label: 'その他',
+        hint: 'どれにも当てはまらないもの',
+        icon: 'more',
     },
 ];
 

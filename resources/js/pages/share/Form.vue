@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
+import { Link, useForm, usePage } from '@inertiajs/vue3';
 import { computed, onBeforeUnmount, ref } from 'vue';
 import Icon from '@/components/Icon.vue';
+import PageHead from '@/components/PageHead.vue';
 import ShareThumb from '@/components/ShareThumb.vue';
 import { fileSize } from '@/lib/format';
-import { KINDS } from '@/lib/share';
-import type { Kind } from '@/lib/share';
+import { KINDS, kindOf } from '@/lib/share';
+import type { FolderRow, Kind } from '@/lib/share';
 import { u } from '@/lib/url';
 
 type Editing = {
@@ -21,16 +22,33 @@ type Editing = {
     pinned: boolean;
 };
 
-const { share, maxMb } = defineProps<{
+const { share, maxMb, folders, folderId } = defineProps<{
     share: Editing | null;
     maxMb: number;
+    folders: FolderRow[];
+    folderId: number | null;
 }>();
 
 const FILE_HINT: Record<Kind, string> = {
     work: `HTML・画像・動画・ZIP など。1ファイル ${maxMb}MB まで`,
     claude_md: 'CLAUDE.md などの Markdown ファイル',
-    skill: 'スキルのフォルダを ZIP にしたもの、または SKILL.md',
+    skill: 'Skills のフォルダを ZIP にしたもの、または SKILL.md',
     link: '',
+    template: `ZIP・PSD・Figma の書き出し・動画のプリセットなど。1ファイル ${maxMb}MB まで`,
+    manual: '',
+    prompt: '',
+    other: `1ファイル ${maxMb}MB まで`,
+};
+
+const PASTE: Partial<Record<Kind, { label: string; hint: string }>> = {
+    manual: {
+        label: '手順',
+        hint: '1行に1つずつ、作業の順に書きます',
+    },
+    prompt: {
+        label: 'プロンプトの文面',
+        hint: 'うまくいった頼み方をそのまま貼ります',
+    },
 };
 
 const form = useForm<{
@@ -42,6 +60,7 @@ const form = useForm<{
     file: File | null;
     cover: File | null;
     pinned: boolean;
+    folder_id: number | null;
 }>({
     kind: share?.kind ?? 'work',
     title: share?.title ?? '',
@@ -51,16 +70,20 @@ const form = useForm<{
     file: null,
     cover: null,
     pinned: share?.pinned ?? false,
+    folder_id: folderId,
 });
 
 const coverPreview = ref<string | null>(share?.coverUrl ?? null);
 const over = ref(false);
 const heading = computed(() => (share ? '内容を編集' : 'アップロード'));
 const backHref = computed(() =>
-    share ? u(`/shares/${share.id}`) : u('/shares'),
+    share
+        ? u(`/shares/${share.id}`)
+        : u(folderId ? `/shares/folders/${folderId}` : '/shares'),
 );
 const fileName = computed(() => form.file?.name ?? share?.fileName ?? null);
 const fileBytes = computed(() => form.file?.size ?? share?.fileSize ?? null);
+const paste = computed(() => PASTE[form.kind] ?? null);
 const userName = computed(() => usePage().props.auth.user?.name ?? '');
 
 const command = computed(() => {
@@ -100,21 +123,53 @@ onBeforeUnmount(revoke);
 </script>
 
 <template>
-    <Head :title="heading" />
+    <PageHead :title="heading" />
 
-    <div>
+    <div class="p-form__head">
         <Link :href="backHref" class="c-text-btn"
             ><Icon name="back" />{{
-                share ? '共有物に戻る' : '共有広場に戻る'
+                share
+                    ? '共有物に戻る'
+                    : folderId
+                      ? 'フォルダに戻る'
+                      : '共有広場に戻る'
             }}</Link
         >
+        <h1 class="p-form__title">{{ heading }}</h1>
     </div>
-    <h1 class="c-head__title">{{ heading }}</h1>
 
     <form class="p-form__cols" @submit.prevent="submit">
-        <section class="c-card p-form__panel">
-            <div class="p-form__field">
-                種類
+        <div class="p-form__main">
+            <section v-if="folders.length" class="c-card p-form__rows">
+                <div class="p-form__row">
+                    <label class="p-form__row-main">
+                        <span class="p-form__label">置き場所</span>
+                        <span class="p-form__place">
+                            <Icon name="folder" :size="16" />
+                            <select v-model="form.folder_id">
+                                <option :value="null">
+                                    共有広場の直下（フォルダに入れない）
+                                </option>
+                                <option
+                                    v-for="row in folders"
+                                    :key="row.id"
+                                    :value="row.id"
+                                >
+                                    共有広場 › {{ row.path }}
+                                </option>
+                            </select>
+                            <Icon name="down" :size="14" />
+                        </span>
+                    </label>
+                    <span v-if="form.errors.folder_id" class="p-form__error">{{
+                        form.errors.folder_id
+                    }}</span>
+                </div>
+            </section>
+            <section class="c-card p-form__box">
+                <h2 class="p-form__label">
+                    種類<span class="p-form__req" aria-label="必須">※</span>
+                </h2>
                 <div class="p-form__kinds">
                     <button
                         v-for="kind in KINDS"
@@ -125,30 +180,93 @@ onBeforeUnmount(revoke);
                         :aria-pressed="form.kind === kind.value"
                         @click="form.kind = kind.value"
                     >
-                        <span
-                            class="c-kind p-show__kind"
-                            :class="`is-${kind.value}`"
-                            ><Icon :name="kind.icon" :size="14" />{{
-                                kind.label
-                            }}</span
-                        >
-                        <span class="p-form__hint">{{ kind.hint }}</span>
+                        <span class="c-kind-icon c-kind-icon--large"
+                            ><Icon :name="kind.icon" :size="18"
+                        /></span>
+                        <span class="p-form__kind-text">
+                            <b>{{ kind.label }}</b>
+                            <span class="p-form__hint">{{ kind.hint }}</span>
+                        </span>
                     </button>
                 </div>
                 <span v-if="form.errors.kind" class="p-form__error">{{
                     form.errors.kind
                 }}</span>
-            </div>
+            </section>
 
-            <div v-if="form.kind !== 'link'" class="p-form__field">
-                ファイル
+            <section v-if="form.kind !== 'link'" class="c-card p-form__box">
+                <label v-if="paste" class="p-form__paste">
+                    <span class="p-form__label"
+                        >{{ paste.label
+                        }}<span
+                            v-if="!fileName"
+                            class="p-form__req"
+                            aria-label="必須"
+                            >※</span
+                        ></span
+                    >
+                    <textarea
+                        v-model="form.body"
+                        rows="7"
+                        class="p-form__area"
+                        :placeholder="paste.hint"
+                    ></textarea>
+                    <span v-if="form.errors.body" class="p-form__error">{{
+                        form.errors.body
+                    }}</span>
+                </label>
+                <h2 v-else class="p-form__label">
+                    ファイル<span
+                        v-if="form.kind !== 'other'"
+                        class="p-form__req"
+                        aria-label="必須"
+                        >※</span
+                    >
+                </h2>
+                <div v-if="fileName" class="p-form__file">
+                    <span class="c-kind-icon c-kind-icon--large"
+                        ><Icon :name="kindOf(form.kind).icon" :size="18"
+                    /></span>
+                    <span class="p-form__file-text">
+                        <b class="u-ellipsis">{{ fileName }}</b>
+                        <small>{{ fileSize(fileBytes) }}</small>
+                    </span>
+                    <label class="p-form__link">
+                        選び直す
+                        <input
+                            type="file"
+                            aria-label="ファイルを選び直す"
+                            @change="pickFile"
+                        />
+                    </label>
+                    <button
+                        v-if="form.file"
+                        type="button"
+                        class="p-form__link"
+                        @click="form.file = null"
+                    >
+                        外す
+                    </button>
+                </div>
+                <div v-else-if="paste" class="p-form__or">
+                    ファイルでも登録できます
+                    <label class="c-btn c-btn--small p-form__pick">
+                        ファイルを選ぶ
+                        <input
+                            type="file"
+                            aria-label="ファイル"
+                            @change="pickFile"
+                        />
+                    </label>
+                </div>
                 <div
+                    v-else
                     class="p-form__drop"
                     :class="{ 'is-over': over }"
                     @dragenter="over = true"
                     @dragleave="over = false"
                 >
-                    <Icon name="upload" />
+                    <Icon name="upload" :size="22" />
                     <strong>ファイルをここに置く、または選ぶ</strong>
                     <span class="p-form__hint">{{ FILE_HINT[form.kind] }}</span>
                     <input
@@ -157,106 +275,134 @@ onBeforeUnmount(revoke);
                         @change="pickFile"
                     />
                 </div>
-                <div v-if="fileName" class="p-form__file">
-                    <span class="u-mono">{{ fileName }}</span>
-                    <small>{{ fileSize(fileBytes) }}</small>
-                    <button
-                        v-if="form.file"
-                        type="button"
-                        @click="form.file = null"
-                    >
-                        外す
-                    </button>
-                </div>
                 <span v-if="form.errors.file" class="p-form__error">{{
                     form.errors.file
                 }}</span>
-            </div>
+                <label v-if="form.kind === 'claude_md'" class="p-form__paste">
+                    <span class="p-form__label">または、内容を貼り付ける</span>
+                    <textarea
+                        v-model="form.body"
+                        rows="6"
+                        class="p-form__area u-mono"
+                        placeholder="# 共通ルール …"
+                    ></textarea>
+                    <span v-if="form.errors.body" class="p-form__error">{{
+                        form.errors.body
+                    }}</span>
+                </label>
+            </section>
 
-            <label v-if="form.kind === 'claude_md'" class="p-form__field">
-                または、内容を貼り付ける
-                <textarea
-                    v-model="form.body"
-                    rows="6"
-                    class="p-form__input u-mono"
-                    placeholder="# 共通ルール …"
-                ></textarea>
-                <span v-if="form.errors.body" class="p-form__error">{{
-                    form.errors.body
-                }}</span>
-            </label>
-
-            <label v-if="form.kind === 'link'" class="p-form__field">
-                URL
-                <input
-                    v-model="form.url"
-                    type="url"
-                    class="p-form__input"
-                    placeholder="https://"
-                />
-                <span v-if="form.errors.url" class="p-form__error">{{
-                    form.errors.url
-                }}</span>
-            </label>
-
-            <label class="p-form__field">
-                タイトル
-                <input
-                    v-model="form.title"
-                    type="text"
-                    class="p-form__input"
-                    maxlength="100"
-                    required
-                />
-                <span v-if="form.errors.title" class="p-form__error">{{
-                    form.errors.title
-                }}</span>
-            </label>
-
-            <label class="p-form__field">
-                説明
-                <span class="p-form__hint">一覧のカードに1行で出ます</span>
-                <textarea
-                    v-model="form.description"
-                    rows="2"
-                    class="p-form__input"
-                    maxlength="200"
-                ></textarea>
-                <span v-if="form.errors.description" class="p-form__error">{{
-                    form.errors.description
-                }}</span>
-            </label>
-
-            <div v-if="form.kind === 'work'" class="p-form__field">
-                見出し画像（一覧に出る絵）
-                <div class="p-form__cover">
-                    <div class="p-form__drop p-form__cover-drop">
-                        <img v-if="coverPreview" :src="coverPreview" alt="" />
-                        <template v-else
-                            ><Icon name="upload" />画像を選ぶ</template
+            <section class="c-card p-form__rows">
+                <div
+                    v-if="form.kind === 'link' || form.kind === 'other'"
+                    class="p-form__row"
+                >
+                    <label class="p-form__row-main">
+                        <span class="p-form__label"
+                            >URL<span
+                                v-if="form.kind === 'link'"
+                                class="p-form__req"
+                                aria-label="必須"
+                                >※</span
+                            ></span
                         >
                         <input
-                            type="file"
-                            accept="image/*"
-                            aria-label="見出し画像"
-                            @change="pickCover"
+                            v-model="form.url"
+                            type="url"
+                            class="p-form__input"
+                            placeholder="https://"
                         />
+                    </label>
+                    <span v-if="form.errors.url" class="p-form__error">{{
+                        form.errors.url
+                    }}</span>
+                </div>
+                <div class="p-form__row">
+                    <label class="p-form__row-main">
+                        <span class="p-form__label"
+                            >タイトル<span class="p-form__req" aria-label="必須"
+                                >※</span
+                            ></span
+                        >
+                        <input
+                            v-model="form.title"
+                            type="text"
+                            class="p-form__input"
+                            maxlength="100"
+                            placeholder="一覧に出る名前"
+                            required
+                        />
+                    </label>
+                    <span v-if="form.errors.title" class="p-form__error">{{
+                        form.errors.title
+                    }}</span>
+                </div>
+                <div class="p-form__row">
+                    <label class="p-form__row-main">
+                        <span class="p-form__label">説明</span>
+                        <input
+                            v-model="form.description"
+                            type="text"
+                            class="p-form__input"
+                            maxlength="200"
+                            placeholder="一覧のカードに1行で出ます"
+                        />
+                    </label>
+                    <span
+                        v-if="form.errors.description"
+                        class="p-form__error"
+                        >{{ form.errors.description }}</span
+                    >
+                </div>
+                <div v-if="form.kind === 'work'" class="p-form__row">
+                    <div class="p-form__row-main">
+                        <span class="p-form__label">見出し画像</span>
+                        <span class="p-form__row-note">{{
+                            coverPreview
+                                ? '一覧の見本にこの画像が出ます'
+                                : '付けない場合は種類の見本になります'
+                        }}</span>
+                        <img
+                            v-if="coverPreview"
+                            :src="coverPreview"
+                            alt=""
+                            class="p-form__cover"
+                        />
+                        <label class="c-btn c-btn--small p-form__pick">
+                            {{ coverPreview ? '画像を変える' : '画像を選ぶ' }}
+                            <input
+                                type="file"
+                                accept="image/*"
+                                aria-label="見出し画像"
+                                @change="pickCover"
+                            />
+                        </label>
                     </div>
-                    <div class="p-form__cover-note">
-                        横長の画像を1枚（スクリーンショットで十分です）。付けない場合は、種類の色とアイコンだけのカードになります。
+                    <span v-if="form.errors.cover" class="p-form__error">{{
+                        form.errors.cover
+                    }}</span>
+                </div>
+                <div class="p-form__row">
+                    <div class="p-form__row-main">
+                        <span class="p-form__label">固定表示</span>
+                        <span class="p-form__row-note"
+                            >全員の画面で大きく出ます</span
+                        >
+                        <button
+                            type="button"
+                            class="c-switch"
+                            role="switch"
+                            aria-label="固定表示"
+                            :aria-checked="form.pinned"
+                            @click="form.pinned = !form.pinned"
+                        >
+                            <span class="c-switch__track"
+                                ><span class="c-switch__knob"></span
+                            ></span>
+                        </button>
                     </div>
                 </div>
-                <span v-if="form.errors.cover" class="p-form__error">{{
-                    form.errors.cover
-                }}</span>
-            </div>
-
-            <label class="p-form__check">
-                <input
-                    v-model="form.pinned"
-                    type="checkbox"
-                />固定表示にする（全員の画面の先頭に出ます）
-            </label>
+            </section>
 
             <div class="p-form__foot">
                 <button
@@ -277,10 +423,10 @@ onBeforeUnmount(revoke);
                     >登録後も、内容の編集と削除ができます</span
                 >
             </div>
-        </section>
+        </div>
 
-        <div class="p-form__side">
-            <h2 class="p-share__h2">一覧での見え方</h2>
+        <aside class="p-form__side">
+            <h2 class="p-form__side-title">一覧での見え方</h2>
             <div class="c-card c-share-card">
                 <ShareThumb
                     :kind="form.kind"
@@ -289,15 +435,22 @@ onBeforeUnmount(revoke);
                     :file-name="fileName"
                     :snippet="
                         form.body.slice(0, 240) ||
-                        'ファイルの冒頭がここに出ます'
+                        (paste
+                            ? '貼り付けた内容がここに出ます'
+                            : 'ファイルの冒頭がここに出ます')
                     "
                     :command="command"
                     :url="form.url"
                 />
                 <div class="c-share-card__body">
-                    <span class="c-share-card__title">{{
-                        form.title || 'タイトル'
-                    }}</span>
+                    <span class="c-share-card__head">
+                        <span class="c-kind-icon"
+                            ><Icon :name="kindOf(form.kind).icon" :size="12"
+                        /></span>
+                        <span class="c-share-card__title u-ellipsis">{{
+                            form.title || 'タイトル'
+                        }}</span>
+                    </span>
                     <span class="c-share-card__desc u-ellipsis">{{
                         form.description
                     }}</span>
@@ -308,6 +461,7 @@ onBeforeUnmount(revoke);
                     >
                 </div>
             </div>
-        </div>
+            <p class="p-form__side-note">入力に合わせて、その場で変わります</p>
+        </aside>
     </form>
 </template>

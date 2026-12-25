@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { Head, Link, router } from '@inertiajs/vue3';
+import { Link, router } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 import Icon from '@/components/Icon.vue';
+import PageHead from '@/components/PageHead.vue';
 import ShareCardView from '@/components/ShareCard.vue';
 import { fileSize, monthDay } from '@/lib/format';
 import { kindOf } from '@/lib/share';
-import type { ShareCard } from '@/lib/share';
+import type { FolderCrumb, Kind, ShareCard } from '@/lib/share';
 import { u } from '@/lib/url';
 
 type Detail = ShareCard & {
@@ -16,9 +17,19 @@ type Detail = ShareCard & {
     canEdit: boolean;
 };
 
-const { share } = defineProps<{ share: Detail; others: ShareCard[] }>();
+const { share, trail } = defineProps<{
+    share: Detail;
+    others: ShareCard[];
+    trail: FolderCrumb[];
+}>();
 
-const HOWTO = {
+const place = computed(() => trail[trail.length - 1] ?? null);
+
+const HOWTO: Record<Kind, string> = {
+    template: 'ダウンロードして、案件や制作データの土台として使います。',
+    manual: '上から順に進めます。内容をコピーして手元に置くこともできます。',
+    prompt: '文面をコピーして、Claude への依頼に貼り付けます。',
+    other: '説明を読んで、ファイルやリンク先を確認してください。',
     work: 'ダウンロードしたファイルを、そのまま案件のフォルダに置いて使えます。',
     claude_md: '内容をコピーして、自分の CLAUDE.md に貼り付けます。',
     skill: 'ダウンロードして、.claude/skills/ のフォルダに置きます。',
@@ -27,8 +38,8 @@ const HOWTO = {
 
 const frameKey = ref(0);
 const copied = ref(false);
-const isDoc = computed(
-    () => share.kind === 'claude_md' || share.kind === 'skill',
+const isDoc = computed(() =>
+    ['claude_md', 'skill', 'prompt', 'manual'].includes(share.kind),
 );
 const fileLabel = computed(
     () => share.fileName ?? (share.kind === 'claude_md' ? 'CLAUDE.md' : ''),
@@ -64,11 +75,15 @@ async function copy() {
 </script>
 
 <template>
-    <Head :title="share.title" />
+    <PageHead :title="share.title" />
 
     <div>
-        <Link :href="u('/shares')" class="c-text-btn"
-            ><Icon name="back" />共有広場に戻る</Link
+        <Link
+            :href="u(place ? `/shares/folders/${place.id}` : '/shares')"
+            class="c-text-btn"
+            ><Icon name="back" />{{
+                place ? `${place.name} に戻る` : '共有広場に戻る'
+            }}</Link
         >
     </div>
 
@@ -130,6 +145,14 @@ async function copy() {
                 :href="share.downloadUrl"
                 class="c-btn c-btn--primary"
                 >ダウンロード</a
+            >
+            <a
+                v-else-if="share.url"
+                :href="share.url"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="c-btn c-btn--primary"
+                >リンクを開く</a
             >
         </div>
     </div>

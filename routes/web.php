@@ -5,6 +5,7 @@ use App\Http\Controllers\BoardController;
 use App\Http\Controllers\ConnectController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\ShareController;
+use App\Http\Controllers\ShareFolderController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware('guest')->group(function () {
@@ -19,6 +20,8 @@ Route::middleware('auth')->group(function () {
     Route::post('logout', [LoginController::class, 'logout'])->name('logout');
 
     Route::get('board', [BoardController::class, 'show'])->name('board');
+    Route::get('board/icon/{id}', [BoardController::class, 'icon'])->whereNumber('id')->name('board.icon');
+    Route::put('board/members', [BoardController::class, 'updateMembers'])->name('board.members');
     Route::post('board/refresh', [BoardController::class, 'refresh'])->middleware('throttle:6,1')->name('board.refresh');
 
     Route::get('connect', fn () => redirect()->to(route('settings').'#connect'))->name('connect');
@@ -30,6 +33,10 @@ Route::middleware('auth')->group(function () {
     Route::put('settings/theme', [SettingsController::class, 'updateTheme'])->name('settings.theme');
 
     Route::get('shares', [ShareController::class, 'index'])->name('shares.index');
+    Route::get('shares/folders/{folder}', [ShareController::class, 'folder'])->name('shares.folder');
+    Route::post('shares/folders', [ShareFolderController::class, 'store'])->name('shares.folders.store');
+    Route::post('shares/folders/{folder}', [ShareFolderController::class, 'update'])->name('shares.folders.update');
+    Route::delete('shares/folders/{folder}', [ShareFolderController::class, 'destroy'])->name('shares.folders.destroy');
     Route::get('shares/create', [ShareController::class, 'create'])->name('shares.create');
     Route::post('shares', [ShareController::class, 'store'])->name('shares.store');
     Route::get('shares/{share}', [ShareController::class, 'show'])->name('shares.show');

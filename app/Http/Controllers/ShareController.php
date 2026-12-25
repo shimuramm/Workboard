@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Share;
+use App\Models\ShareFolder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -17,11 +18,52 @@ class ShareController extends Controller
 {
     public function index(Request $request): Response
     {
-        $shares = Share::with('user:id,name')->withCount('fans')->latest()->get();
-        $favorites = $request->user()->favorites()->pluck('shares.id')->flip();
+        return $this->listing($request, null);
+    }
+
+    public function folder(Request $request, ShareFolder $folder): Response
+    {
+        return $this->listing($request, $folder);
+    }
+
+    private function listing(Request $request, ?ShareFolder $folder): Response
+    {
+        $user = $request->user();
+        $favorites = $user->favorites()->pluck('shares.id')->flip();
+        $card = fn (Share $share) => $this->card($share, $favorites->has($share->id));
+        $all = ShareFolder::orderBy('name')->get();
+        $children = $all->where('parent_id', $folder?->id)->values();
+        $shares = Share::with('user:id,name')->withCount('fans')->where('folder_id', $folder?->id)->latest()->get();
+        $inside = Share::whereIn('folder_id', $children->pluck('id'))->latest()->get()->groupBy('folder_id');
+        $hero = $folder ? null : Share::with('user:id,name')->withCount('fans')->whereNotNull('pinned_at')->latest('pinned_at')->first();
+        $blocked = $folder ? ShareFolder::branchIds($all, $folder->id) : [];
 
         return Inertia::render('share/Index', [
-            'shares' => $shares->map(fn (Share $share) => $this->card($share, $favorites->has($share->id)))->all(),
+            'shares' => $shares->map($card)->all(),
+            'hero' => $hero ? $card($hero) : null,
+            'folders' => $children->map(function (ShareFolder $child) use ($all, $inside) {
+                $items = $inside->get($child->id, collect());
+
+                return [
+                    'id' => $child->id,
+                    'name' => $child->name,
+                    'count' => $items->count(),
+                    'folders' => $all->where('parent_id', $child->id)->count(),
+                    'updated' => max($child->updated_at, $items->first()?->created_at ?? $child->updated_at)->toIso8601String(),
+                    'thumbs' => $items->take(4)->map(fn (Share $share) => [
+                        'kind' => $share->kind,
+                        'coverUrl' => $share->cover_path ? route('shares.cover', $share) : null,
+                    ])->values()->all(),
+                ];
+            })->all(),
+            'folder' => $folder ? [
+                'id' => $folder->id,
+                'name' => $folder->name,
+                'parentId' => $folder->parent_id,
+                'trail' => ShareFolder::trail($all, $folder->id),
+                'canEdit' => $folder->user_id === $user->id || $user->is_admin,
+                'targets' => array_values(array_filter(ShareFolder::tree($all), fn (array $row) => ! in_array($row['id'], $blocked, true))),
+            ] : null,
         ]);
     }
 
@@ -37,6 +79,7 @@ class ShareController extends Controller
             ->latest()->limit(4)->get();
 
         return Inertia::render('share/Show', [
+            'trail' => ShareFolder::trail(ShareFolder::all(), $share->folder_id),
             'share' => $this->card($share, $favorites->has($share->id)) + [
                 'text' => $share->text(),
                 'preview' => $preview,
@@ -48,9 +91,17 @@ class ShareController extends Controller
         ]);
     }
 
-    public function create(): Response
+    public function create(Request $request): Response
     {
-        return Inertia::render('share/Form', ['share' => null, 'maxMb' => $this->maxMb()]);
+        $all = ShareFolder::orderBy('name')->get();
+        $folderId = (int) $request->query('folder');
+
+        return Inertia::render('share/Form', [
+            'share' => null,
+            'maxMb' => $this->maxMb(),
+            'folders' => ShareFolder::tree($all),
+            'folderId' => $all->contains('id', $folderId) ? $folderId : null,
+        ]);
     }
 
     public function edit(Request $request, Share $share): Response
@@ -71,6 +122,8 @@ class ShareController extends Controller
                 'pinned' => $share->pinned_at !== null,
             ],
             'maxMb' => $this->maxMb(),
+            'folders' => ShareFolder::tree(ShareFolder::orderBy('name')->get()),
+            'folderId' => $share->folder_id,
         ]);
     }
 
@@ -79,6 +132,7 @@ class ShareController extends Controller
         $data = $this->validated($request, null);
         $share = new Share($this->attributes($data));
         $share->user_id = $request->user()->id;
+        $share->folder_id = $data['folder_id'] ?? null;
         $share->pinned_at = ($data['pinned'] ?? false) ? now() : null;
         $share->save();
         $this->storeFiles($share, $data);
@@ -91,6 +145,10 @@ class ShareController extends Controller
         $this->authorizeOwner($request, $share);
         $data = $this->validated($request, $share);
         $share->fill($this->attributes($data));
+
+        if (array_key_exists('folder_id', $data)) {
+            $share->folder_id = $data['folder_id'];
+        }
 
         if (array_key_exists('pinned', $data)) {
             $share->pinned_at = $data['pinned'] ? ($share->pinned_at ?? now()) : null;
@@ -160,10 +218,11 @@ class ShareController extends Controller
 
     private function card(Share $share, bool $favorite): array
     {
-        $text = in_array($share->kind, ['claude_md', 'skill'], true) ? $share->text() : null;
+        $text = in_array($share->kind, [...Share::BODY_KINDS, 'skill'], true) ? $share->text() : null;
 
         return [
             'id' => $share->id,
+            'folderId' => $share->folder_id,
             'kind' => $share->kind,
             'title' => $share->title,
             'description' => $share->description,
@@ -195,8 +254,8 @@ class ShareController extends Controller
         $kind = $request->input('kind');
         $hasFile = $share?->file_path !== null;
         $fileRule = match ($kind) {
-            'work', 'skill' => $hasFile ? 'nullable' : 'required',
-            'claude_md' => $hasFile ? 'nullable' : 'required_without:body',
+            'work', 'template', 'skill' => $hasFile ? 'nullable' : 'required',
+            'manual', 'prompt', 'claude_md' => $hasFile ? 'nullable' : 'required_without:body',
             default => 'nullable',
         };
 
@@ -206,10 +265,12 @@ class ShareController extends Controller
             'description' => ['nullable', 'string', 'max:200'],
             'url' => [$kind === 'link' ? 'required' : 'nullable', 'url:http,https', 'max:2000'],
             'body' => ['nullable', 'string', 'max:200000'],
-            'file' => [$fileRule, 'file', 'max:'.config('workboard.upload_max_kb')],
+            'file' => [$fileRule, 'nullable', 'file', 'max:'.config('workboard.upload_max_kb')],
             'cover' => ['nullable', 'image', 'max:5120'],
             'pinned' => ['sometimes', 'boolean'],
+            'folder_id' => ['sometimes', 'nullable', 'integer', 'exists:share_folders,id'],
         ], [], [
+            'folder_id' => '置き場所',
             'kind' => '種類', 'title' => 'タイトル', 'description' => '説明', 'url' => 'URL',
             'body' => '内容', 'file' => 'ファイル', 'cover' => '見出し画像',
         ]);
@@ -221,8 +282,8 @@ class ShareController extends Controller
             'kind' => $data['kind'],
             'title' => $data['title'],
             'description' => $data['description'] ?? null,
-            'url' => $data['kind'] === 'link' ? ($data['url'] ?? null) : null,
-            'body' => $data['kind'] === 'claude_md' ? ($data['body'] ?? null) : null,
+            'url' => in_array($data['kind'], Share::URL_KINDS, true) ? ($data['url'] ?? null) : null,
+            'body' => in_array($data['kind'], Share::BODY_KINDS, true) ? ($data['body'] ?? null) : null,
         ];
     }
 

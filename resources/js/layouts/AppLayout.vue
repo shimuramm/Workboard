@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Link, router, usePage } from '@inertiajs/vue3';
-import { computed, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
+import AppLogo from '@/components/AppLogo.vue';
 import Icon from '@/components/Icon.vue';
 import { applyTheme } from '@/lib/theme';
 import { u } from '@/lib/url';
@@ -10,10 +11,11 @@ const user = computed(() => page.props.auth.user);
 
 watch(
     () => page.props.theme,
-    (theme) => theme && applyTheme(theme.mode, theme.accent),
+    (theme) => theme && applyTheme(theme.mode),
     { immediate: true },
 );
 const error = computed(() => page.props.flash.error);
+const iconBroken = ref(false);
 
 const items = [
     { href: '/board', label: '対応状況', icon: 'board', match: '/board' },
@@ -36,7 +38,7 @@ function logout() {
     <div class="wb">
         <aside class="wb-side">
             <div class="wb-logo">
-                <span class="wb-logo__mark" aria-hidden="true">W</span>
+                <AppLogo :size="26" class="wb-logo__mark" />
                 <span class="wb-logo__name">Workboard</span>
             </div>
             <nav class="wb-nav">
@@ -55,7 +57,16 @@ function logout() {
                 </Link>
             </nav>
             <div class="wb-me">
-                <span class="wb-me__avatar" aria-hidden="true">{{
+                <img
+                    v-if="user?.backlogId && !iconBroken"
+                    :src="u(`/board/icon/${user.backlogId}`)"
+                    width="32"
+                    height="32"
+                    alt=""
+                    class="wb-me__avatar wb-me__avatar--image"
+                    @error="iconBroken = true"
+                />
+                <span v-else class="wb-me__avatar" aria-hidden="true">{{
                     user?.name.slice(0, 1)
                 }}</span>
                 <span class="wb-me__text">

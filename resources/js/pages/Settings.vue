@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { Head, router, useForm, usePage } from '@inertiajs/vue3';
+import { router, useForm, usePage } from '@inertiajs/vue3';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Icon from '@/components/Icon.vue';
+import PageHead from '@/components/PageHead.vue';
 import { monthDayTime } from '@/lib/format';
-import { applyTheme, isHex, SWATCHES, type ThemeMode } from '@/lib/theme';
+import { applyTheme, type ThemeMode } from '@/lib/theme';
 import { u } from '@/lib/url';
 
 const { backlog } = defineProps<{
@@ -18,7 +19,7 @@ const { backlog } = defineProps<{
 const page = usePage();
 const user = computed(() => page.props.auth.user);
 const sections = [
-    { id: 'look', title: '外観', icon: 'sun' },
+    { id: 'look', title: 'テーマ', icon: 'sun' },
     { id: 'connect', title: '連携設定', icon: 'link' },
 ];
 const current = ref('look');
@@ -69,25 +70,19 @@ const modes: { value: ThemeMode; label: string; icon: string }[] = [
     { value: 'dark', label: 'ダーク', icon: 'moon' },
     { value: 'auto', label: '端末に合わせる', icon: 'display' },
 ];
-const look = useForm({
-    mode: page.props.theme.mode,
-    accent: page.props.theme.accent,
-});
+const look = useForm({ mode: page.props.theme.mode });
 
 watch(
-    () => [look.mode, look.accent] as const,
-    ([mode, accent]) => isHex(accent) && applyTheme(mode, accent),
+    () => look.mode,
+    (mode) => applyTheme(mode),
 );
 
 onBeforeUnmount(() => {
-    applyTheme(page.props.theme.mode, page.props.theme.accent);
+    applyTheme(page.props.theme.mode);
 });
 
 function save(): void {
-    look.transform((data) => ({
-        ...data,
-        accent: data.accent.toUpperCase(),
-    })).put(u('/settings/theme'), {
+    look.put(u('/settings/theme'), {
         preserveScroll: true,
         onSuccess: () => look.defaults(),
     });
@@ -100,13 +95,8 @@ function revert(): void {
 </script>
 
 <template>
-    <Head title="設定" />
+    <PageHead title="設定" />
 
-    <div class="c-head">
-        <div class="c-head__main">
-            <h1 class="c-head__title">設定</h1>
-        </div>
-    </div>
     <div class="p-settings">
         <nav class="p-settings__nav" aria-label="設定の項目">
             <a
@@ -130,17 +120,14 @@ function revert(): void {
                 v-show="current === 'look'"
                 id="look"
                 class="p-settings__section"
+                aria-label="テーマ"
             >
-                <h2 class="p-settings__title">外観</h2>
-
                 <div
                     class="p-settings__group"
                     role="radiogroup"
                     aria-labelledby="theme-mode"
                 >
-                    <h3 id="theme-mode" class="p-settings__label">
-                        表示モード
-                    </h3>
+                    <h3 id="theme-mode" class="p-settings__label">テーマ</h3>
                     <div class="p-settings__modes">
                         <label
                             v-for="mode in modes"
@@ -162,77 +149,14 @@ function revert(): void {
                         </label>
                     </div>
                 </div>
-
-                <div
-                    class="p-settings__group"
-                    role="radiogroup"
-                    aria-labelledby="theme-accent"
-                >
-                    <h3 id="theme-accent" class="p-settings__label">
-                        テーマカラー
-                    </h3>
-                    <div class="p-settings__swatches">
-                        <label
-                            v-for="swatch in SWATCHES"
-                            :key="swatch.color"
-                            class="p-settings__swatch"
-                            :style="{ background: swatch.color }"
-                            :title="swatch.name"
-                        >
-                            <input
-                                v-model="look.accent"
-                                type="radio"
-                                name="theme-accent"
-                                :value="swatch.color"
-                                class="p-settings__radio"
-                                :aria-label="swatch.name"
-                            />
-                            <Icon
-                                name="check"
-                                :size="16"
-                                class="p-settings__swatch-mark"
-                            />
-                        </label>
-                    </div>
-                    <label class="p-settings__custom">
-                        カラーコード
-                        <span class="p-settings__hex">
-                            <span
-                                class="p-settings__sample"
-                                :style="{
-                                    background: isHex(look.accent)
-                                        ? look.accent
-                                        : 'transparent',
-                                }"
-                            />
-                            <input
-                                v-model.trim="look.accent"
-                                type="text"
-                                maxlength="7"
-                                class="p-settings__hex-input"
-                                aria-label="色のコード"
-                                placeholder="#A6C8F6"
-                            />
-                        </span>
-                    </label>
-                    <span v-if="look.errors.accent" class="p-settings__error">{{
-                        look.errors.accent
-                    }}</span>
-                    <span
-                        v-else-if="!isHex(look.accent)"
-                        class="p-settings__error"
-                        >6 桁の色のコードを入れてください。</span
-                    >
-                </div>
             </section>
 
             <section
                 v-show="current === 'connect'"
                 id="connect"
                 class="p-settings__section"
+                aria-label="連携設定"
             >
-                <h2 class="p-settings__title">連携設定</h2>
-
                 <div class="c-card p-settings__service">
                     <div class="p-settings__service-head">
                         <span class="p-settings__logo"
@@ -299,7 +223,7 @@ function revert(): void {
                             <a
                                 v-else
                                 :href="u('/connect/backlog/redirect')"
-                                class="c-btn c-btn--accent p-settings__action"
+                                class="c-btn c-btn--primary p-settings__action"
                                 >連携する</a
                             >
                         </template>
@@ -357,10 +281,8 @@ function revert(): void {
                 </button>
                 <button
                     type="button"
-                    class="c-btn c-btn--accent p-settings__bar-save"
-                    :disabled="
-                        !look.isDirty || look.processing || !isHex(look.accent)
-                    "
+                    class="c-btn c-btn--primary p-settings__bar-save"
+                    :disabled="!look.isDirty || look.processing"
                     @click="save"
                 >
                     {{ look.processing ? '保存中…' : '変更を保存' }}
