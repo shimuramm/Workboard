@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\BoardDepartment;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -94,23 +95,49 @@ class BoardTest extends TestCase
         $this->actingAs($user)->get('/board/icon/8')->assertNotFound();
     }
 
-    public function test_hidden_members_are_saved_per_user(): void
+    public function test_member_order_is_saved_per_user(): void
     {
         $user = User::factory()->create();
 
-        $this->actingAs($user)->put('/board/members', ['hidden' => ['7', 'none', '7']])->assertSessionHasNoErrors();
-        $this->assertSame(['7', 'none'], $user->fresh()->board_hidden_members);
-
-        $this->actingAs($user)->put('/board/members', ['hidden' => ['abc']])->assertSessionHasErrors('hidden.0');
-        $this->assertSame(['7', 'none'], $user->fresh()->board_hidden_members);
-
-        $this->actingAs($user)->put('/board/members', ['order' => ['9', '7', 'none']])->assertSessionHasNoErrors();
+        $this->actingAs($user)->put('/board/members', ['order' => ['9', '7', 'none', '9']])->assertSessionHasNoErrors();
         $this->assertSame(['9', '7', 'none'], $user->fresh()->board_member_order);
-        $this->assertSame(['7', 'none'], $user->fresh()->board_hidden_members);
 
-        $this->actingAs($user)->put('/board/members', ['hidden' => [], 'order' => []])->assertSessionHasNoErrors();
-        $this->assertSame([], $user->fresh()->board_hidden_members);
+        $this->actingAs($user)->put('/board/members', ['order' => ['abc']])->assertSessionHasErrors('order.0');
+        $this->assertSame(['9', '7', 'none'], $user->fresh()->board_member_order);
+
+        $this->actingAs($user)->put('/board/members', ['order' => []])->assertSessionHasNoErrors();
         $this->assertSame([], $user->fresh()->board_member_order);
+    }
+
+    public function test_view_is_kept_in_the_session(): void
+    {
+        $user = User::factory()->create();
+        $view = ['statuses' => ['処理中', '確認中', '処理中'], 'department' => 'fc', 'sort' => 'manual', 'picked' => '7', 'list' => 'stale'];
+
+        $this->actingAs($user)->put('/board/view', $view)
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('board.view', ['statuses' => ['処理中', '確認中'], 'department' => 'fc', 'sort' => 'manual', 'picked' => '7', 'list' => 'stale']);
+
+        $this->actingAs($user)->put('/board/view', ['statuses' => [], 'department' => 'all', 'sort' => 'count', 'picked' => null])
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('board.view', ['statuses' => [], 'department' => 'all', 'sort' => 'count', 'picked' => null, 'list' => 'due']);
+
+        $this->actingAs($user)->put('/board/view', ['statuses' => [], 'department' => 'sales', 'sort' => 'count'])
+            ->assertSessionHasErrors('department');
+    }
+
+    public function test_department_is_shared_by_everyone(): void
+    {
+        $user = User::factory()->create();
+        $other = User::factory()->create();
+
+        $this->actingAs($user)->put('/board/department', ['member' => 7, 'department' => 'fc'])->assertSessionHasNoErrors();
+        $this->actingAs($other)->put('/board/department', ['member' => 7, 'department' => 'production'])->assertSessionHasNoErrors();
+        $this->assertSame(['production'], BoardDepartment::where('member_id', 7)->pluck('department')->all());
+
+        $this->actingAs($user)->put('/board/department', ['member' => 7, 'department' => 'sales'])->assertSessionHasErrors('department');
+        $this->actingAs($user)->put('/board/department', ['member' => 7, 'department' => null])->assertSessionHasNoErrors();
+        $this->assertSame(0, BoardDepartment::count());
     }
 
     public function test_refresh_failure_shows_message_without_leaking_key(): void

@@ -22,6 +22,8 @@ Route::middleware('auth')->group(function () {
     Route::get('board', [BoardController::class, 'show'])->name('board');
     Route::get('board/icon/{id}', [BoardController::class, 'icon'])->whereNumber('id')->name('board.icon');
     Route::put('board/members', [BoardController::class, 'updateMembers'])->name('board.members');
+    Route::put('board/view', [BoardController::class, 'updateView'])->name('board.view');
+    Route::put('board/department', [BoardController::class, 'updateDepartment'])->name('board.department');
     Route::post('board/refresh', [BoardController::class, 'refresh'])->middleware('throttle:6,1')->name('board.refresh');
 
     Route::get('connect', fn () => redirect()->to(route('settings').'#connect'))->name('connect');

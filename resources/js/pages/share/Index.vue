@@ -3,6 +3,7 @@ import { Link, router, useForm } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 import Icon from '@/components/Icon.vue';
 import PageHead from '@/components/PageHead.vue';
+import SlideGroup from '@/components/SlideGroup.vue';
 import ShareCardView from '@/components/ShareCard.vue';
 import ShareFolderView from '@/components/ShareFolder.vue';
 import ShareFav from '@/components/ShareFav.vue';
@@ -252,7 +253,7 @@ function removeFolder() {
     </div>
 
     <div class="p-share__bar">
-        <div class="c-seg" role="group" aria-label="種類">
+        <SlideGroup class="c-seg" role="group" aria-label="種類">
             <button
                 v-for="item in tabs"
                 :key="item.value"
@@ -265,7 +266,7 @@ function removeFolder() {
                 {{ item.label }}
                 <span class="c-seg__count">{{ item.count }}</span>
             </button>
-        </div>
+        </SlideGroup>
     </div>
 
     <div v-if="top" class="p-share__top">
