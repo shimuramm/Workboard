@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Share;
 use App\Models\ShareFolder;
+use App\Services\Backlog;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -32,30 +33,16 @@ class ShareController extends Controller
         $favorites = $user->favorites()->pluck('shares.id')->flip();
         $card = fn (Share $share) => $this->card($share, $favorites->has($share->id));
         $all = ShareFolder::orderBy('name')->get();
-        $children = $all->where('parent_id', $folder?->id)->values();
-        $shares = Share::with('user:id,name')->withCount('fans')->where('folder_id', $folder?->id)->latest()->get();
-        $inside = Share::whereIn('folder_id', $children->pluck('id'))->latest()->get()->groupBy('folder_id');
-        $hero = $folder ? null : Share::with('user:id,name')->withCount('fans')->whereNotNull('pinned_at')->latest('pinned_at')->first();
+        $shares = Share::with('user:id,name')->when($folder, fn ($query) => $query->where('folder_id', $folder->id))->latest()->get();
+        $liked = Share::with('user:id,name')->whereKey($favorites->keys())->latest()->get();
+        $counts = Share::whereNotNull('folder_id')->selectRaw('folder_id, count(*) as total')->groupBy('folder_id')->pluck('total', 'folder_id');
         $blocked = $folder ? ShareFolder::branchIds($all, $folder->id) : [];
 
         return Inertia::render('share/Index', [
             'shares' => $shares->map($card)->all(),
-            'hero' => $hero ? $card($hero) : null,
-            'folders' => $children->map(function (ShareFolder $child) use ($all, $inside) {
-                $items = $inside->get($child->id, collect());
-
-                return [
-                    'id' => $child->id,
-                    'name' => $child->name,
-                    'count' => $items->count(),
-                    'folders' => $all->where('parent_id', $child->id)->count(),
-                    'updated' => max($child->updated_at, $items->first()?->created_at ?? $child->updated_at)->toIso8601String(),
-                    'thumbs' => $items->take(4)->map(fn (Share $share) => [
-                        'kind' => $share->kind,
-                        'coverUrl' => $share->cover_path ? route('shares.cover', $share) : null,
-                    ])->values()->all(),
-                ];
-            })->all(),
+            'favorites' => $liked->map($card)->all(),
+            'tree' => array_map(fn (array $row) => $row + ['count' => (int) $counts->get($row['id'], 0)], ShareFolder::tree($all)),
+            'total' => Share::count(),
             'folder' => $folder ? [
                 'id' => $folder->id,
                 'name' => $folder->name,
@@ -69,11 +56,11 @@ class ShareController extends Controller
 
     public function show(Request $request, Share $share): Response
     {
-        $share->load('user:id,name')->loadCount('fans');
+        $share->load('user');
         $user = $request->user();
         $favorites = $user->favorites()->pluck('shares.id')->flip();
         $preview = $share->previewType();
-        $others = Share::with('user:id,name')->withCount('fans')
+        $others = Share::with('user:id,name')
             ->whereKeyNot($share->id)
             ->orderByRaw('kind = ? desc', [$share->kind])
             ->latest()->limit(4)->get();
@@ -81,7 +68,10 @@ class ShareController extends Controller
         return Inertia::render('share/Show', [
             'trail' => ShareFolder::trail(ShareFolder::all(), $share->folder_id),
             'share' => $this->card($share, $favorites->has($share->id)) + [
+                'byBacklogId' => Backlog::for($share->user)->me(),
+                'updated' => $share->updated_at->gt($share->created_at) ? $share->updated_at->toIso8601String() : null,
                 'text' => $share->text(),
+                'markdown' => $share->isMarkdown(),
                 'preview' => $preview,
                 'previewUrl' => $preview ? route('shares.preview', $share) : null,
                 'downloadUrl' => $share->file_path ? route('shares.file', $share) : null,
@@ -119,7 +109,6 @@ class ShareController extends Controller
                 'fileName' => $share->file_name,
                 'fileSize' => $share->file_size,
                 'coverUrl' => $share->cover_path ? route('shares.cover', $share) : null,
-                'pinned' => $share->pinned_at !== null,
             ],
             'maxMb' => $this->maxMb(),
             'folders' => ShareFolder::tree(ShareFolder::orderBy('name')->get()),
@@ -133,7 +122,6 @@ class ShareController extends Controller
         $share = new Share($this->attributes($data));
         $share->user_id = $request->user()->id;
         $share->folder_id = $data['folder_id'] ?? null;
-        $share->pinned_at = ($data['pinned'] ?? false) ? now() : null;
         $share->save();
         $this->storeFiles($share, $data);
 
@@ -145,13 +133,10 @@ class ShareController extends Controller
         $this->authorizeOwner($request, $share);
         $data = $this->validated($request, $share);
         $share->fill($this->attributes($data));
+        $share->updated_at = now();
 
         if (array_key_exists('folder_id', $data)) {
             $share->folder_id = $data['folder_id'];
-        }
-
-        if (array_key_exists('pinned', $data)) {
-            $share->pinned_at = $data['pinned'] ? ($share->pinned_at ?? now()) : null;
         }
 
         $share->save();
@@ -172,15 +157,6 @@ class ShareController extends Controller
     public function favorite(Request $request, Share $share): RedirectResponse
     {
         $request->user()->favorites()->toggle([$share->id => ['created_at' => now()]]);
-
-        return back();
-    }
-
-    public function pin(Share $share): RedirectResponse
-    {
-        $share->pinned_at = $share->pinned_at ? null : now();
-        $share->timestamps = false;
-        $share->save();
 
         return back();
     }
@@ -218,7 +194,7 @@ class ShareController extends Controller
 
     private function card(Share $share, bool $favorite): array
     {
-        $text = in_array($share->kind, [...Share::BODY_KINDS, 'skill'], true) ? $share->text() : null;
+        $text = $share->body !== null || in_array($share->kind, [...Share::BODY_KINDS, 'skill'], true) ? $share->text() : null;
 
         return [
             'id' => $share->id,
@@ -234,9 +210,7 @@ class ShareController extends Controller
             'coverUrl' => $share->cover_path ? route('shares.cover', $share) : null,
             'snippet' => $text !== null ? Str::limit($text, 240, '') : null,
             'command' => $share->kind === 'skill' ? $this->command($share, $text) : null,
-            'favorites' => $share->fans_count,
             'favorite' => $favorite,
-            'pinned' => $share->pinned_at !== null,
         ];
     }
 
@@ -246,44 +220,60 @@ class ShareController extends Controller
             return '/'.$match[1];
         }
 
-        return '/'.pathinfo((string) $share->file_name, PATHINFO_FILENAME);
+        return '/'.pathinfo($share->file_name ?? $share->title, PATHINFO_FILENAME);
     }
 
     private function validated(Request $request, ?Share $share): array
     {
         $kind = $request->input('kind');
+        $source = $this->source($request);
         $hasFile = $share?->file_path !== null;
-        $fileRule = match ($kind) {
-            'work', 'template', 'skill' => $hasFile ? 'nullable' : 'required',
-            'manual', 'prompt', 'claude_md' => $hasFile ? 'nullable' : 'required_without:body',
-            default => 'nullable',
-        };
+        $needed = ! in_array($kind, ['link', 'other'], true);
 
-        return $request->validate([
+        $data = $request->validate([
             'kind' => ['required', Rule::in(Share::KINDS)],
+            'source' => ['sometimes', Rule::in(['file', 'markdown'])],
             'title' => ['required', 'string', 'max:100'],
             'description' => ['nullable', 'string', 'max:200'],
-            'url' => [$kind === 'link' ? 'required' : 'nullable', 'url:http,https', 'max:2000'],
-            'body' => ['nullable', 'string', 'max:200000'],
-            'file' => [$fileRule, 'nullable', 'file', 'max:'.config('workboard.upload_max_kb')],
+            'url' => [$kind === 'link' ? 'required_without:body' : 'nullable', 'nullable', 'url:http,https', 'max:2000'],
+            'body' => [$needed && $source === 'markdown' ? 'required' : 'nullable', 'string', 'max:200000'],
+            'file' => [$needed && $source === 'file' && ! $hasFile ? 'required' : 'nullable', 'nullable', 'file', 'max:'.$this->maxKb()],
             'cover' => ['nullable', 'image', 'max:5120'],
-            'pinned' => ['sometimes', 'boolean'],
             'folder_id' => ['sometimes', 'nullable', 'integer', 'exists:share_folders,id'],
         ], [], [
             'folder_id' => '置き場所',
             'kind' => '種類', 'title' => 'タイトル', 'description' => '説明', 'url' => 'URL',
             'body' => '内容', 'file' => 'ファイル', 'cover' => '見出し画像',
         ]);
+
+        $data['source'] = $source;
+
+        return $data;
+    }
+
+    private function source(Request $request): string
+    {
+        if ($request->input('kind') === 'link') {
+            return 'markdown';
+        }
+
+        if (in_array($request->input('source'), ['file', 'markdown'], true)) {
+            return $request->input('source');
+        }
+
+        return ! $request->hasFile('file') && $request->filled('body') ? 'markdown' : 'file';
     }
 
     private function attributes(array $data): array
     {
+        $markdown = $data['source'] === 'markdown';
+
         return [
             'kind' => $data['kind'],
             'title' => $data['title'],
             'description' => $data['description'] ?? null,
             'url' => in_array($data['kind'], Share::URL_KINDS, true) ? ($data['url'] ?? null) : null,
-            'body' => in_array($data['kind'], Share::BODY_KINDS, true) ? ($data['body'] ?? null) : null,
+            'body' => $markdown ? ($data['body'] ?? null) : null,
         ];
     }
 
@@ -291,7 +281,14 @@ class ShareController extends Controller
     {
         $disk = Storage::disk('local');
 
-        if (($data['file'] ?? null) instanceof UploadedFile && $share->kind !== 'link') {
+        if ($share->body !== null && $share->file_path) {
+            $disk->delete($share->file_path);
+            $share->file_path = null;
+            $share->file_name = null;
+            $share->file_size = null;
+        }
+
+        if ($share->body === null && ($data['file'] ?? null) instanceof UploadedFile && $share->kind !== 'link') {
             $file = $data['file'];
 
             if ($share->file_path) {
@@ -325,6 +322,11 @@ class ShareController extends Controller
 
     private function maxMb(): int
     {
-        return intdiv((int) config('workboard.upload_max_kb'), 1024);
+        return intdiv($this->maxKb(), 1024);
+    }
+
+    private function maxKb(): int
+    {
+        return min((int) config('workboard.upload_max_kb'), intdiv((int) UploadedFile::getMaxFilesize(), 1024));
     }
 }

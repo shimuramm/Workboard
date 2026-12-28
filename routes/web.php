@@ -46,7 +46,6 @@ Route::middleware('auth')->group(function () {
     Route::post('shares/{share}', [ShareController::class, 'update'])->name('shares.update');
     Route::delete('shares/{share}', [ShareController::class, 'destroy'])->name('shares.destroy');
     Route::post('shares/{share}/favorite', [ShareController::class, 'favorite'])->name('shares.favorite');
-    Route::post('shares/{share}/pin', [ShareController::class, 'pin'])->name('shares.pin');
     Route::get('shares/{share}/file', [ShareController::class, 'file'])->name('shares.file');
     Route::get('shares/{share}/preview', [ShareController::class, 'preview'])->name('shares.preview');
     Route::get('shares/{share}/cover', [ShareController::class, 'cover'])->name('shares.cover');

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Link, router } from '@inertiajs/vue3';
-import { computed, ref } from 'vue';
+import { computed, defineAsyncComponent, onMounted, ref } from 'vue';
 import Icon from '@/components/Icon.vue';
 import PageHead from '@/components/PageHead.vue';
 import ShareCardView from '@/components/ShareCard.vue';
@@ -9,8 +9,15 @@ import { kindOf } from '@/lib/share';
 import type { FolderCrumb, Kind, ShareCard } from '@/lib/share';
 import { u } from '@/lib/url';
 
+const MarkdownView = defineAsyncComponent(
+    () => import('@/components/MarkdownView.vue'),
+);
+
 type Detail = ShareCard & {
+    byBacklogId: number | null;
+    updated: string | null;
     text: string | null;
+    markdown: boolean;
     preview: 'html' | 'image' | 'video' | null;
     previewUrl: string | null;
     downloadUrl: string | null;
@@ -27,19 +34,24 @@ const place = computed(() => trail[trail.length - 1] ?? null);
 
 const HOWTO: Record<Kind, string> = {
     template: 'ダウンロードして、案件や制作データの土台として使います。',
-    manual: '上から順に進めます。内容をコピーして手元に置くこともできます。',
+    manual: '内容を読んで使います。コピーして手元に置くこともできます。',
     prompt: '文面をコピーして、Claude への依頼に貼り付けます。',
     other: '説明を読んで、ファイルやリンク先を確認してください。',
     work: 'ダウンロードしたファイルを、そのまま案件のフォルダに置いて使えます。',
     claude_md: '内容をコピーして、自分の CLAUDE.md に貼り付けます。',
     skill: 'ダウンロードして、.claude/skills/ のフォルダに置きます。',
-    link: 'リンク先を新しいタブで開きます。',
+    link: 'リンクを開くか、書かれた内容を読んで使います。',
 };
 
 const frameKey = ref(0);
 const copied = ref(false);
-const isDoc = computed(() =>
-    ['claude_md', 'skill', 'prompt', 'manual'].includes(share.kind),
+const mounted = ref(false);
+const iconBroken = ref(false);
+const icon = ref<HTMLImageElement | null>(null);
+const isDoc = computed(
+    () =>
+        share.markdown ||
+        ['claude_md', 'skill', 'prompt', 'manual'].includes(share.kind),
 );
 const fileLabel = computed(
     () => share.fileName ?? (share.kind === 'claude_md' ? 'CLAUDE.md' : ''),
@@ -53,15 +65,16 @@ function toggleFavorite() {
     );
 }
 
-function togglePin() {
-    router.post(u(`/shares/${share.id}/pin`), {}, { preserveScroll: true });
-}
-
 function destroy() {
     if (window.confirm(`「${share.title}」を削除しますか？`)) {
         router.delete(u(`/shares/${share.id}`));
     }
 }
+
+onMounted(() => {
+    mounted.value = true;
+    iconBroken.value = !!icon.value?.complete && icon.value.naturalWidth === 0;
+});
 
 async function copy() {
     if (share.text === null) {
@@ -95,43 +108,39 @@ async function copy() {
                         kindOf(share.kind).label
                     }}</span
                 >
-                <span v-if="share.pinned" class="c-pin"
-                    ><Icon name="pin" :size="14" />固定</span
-                >
             </span>
             <h1 class="p-show__title">{{ share.title }}</h1>
-            <div class="p-show__by">
-                <span class="c-avatar" aria-hidden="true">{{
-                    share.by.slice(0, 1)
-                }}</span>
-                <b>{{ share.by }}</b>
-                <span>{{ monthDay(share.date) }} に登録</span>
-            </div>
         </div>
         <div class="p-show__actions">
             <button
                 type="button"
-                class="c-btn"
-                :class="{ 'is-on': share.favorite }"
+                class="c-btn p-show__favorite"
+                :class="{ 'is-fav': share.favorite }"
                 :aria-pressed="share.favorite"
                 @click="toggleFavorite"
             >
-                <Icon name="star" :size="14" />{{
+                <Icon name="star" :size="16" class="c-fav-star" />{{
                     share.favorite ? 'お気に入り済み' : 'お気に入り'
                 }}
-                <span class="u-num">{{ share.favorites }}</span>
             </button>
-            <button
-                type="button"
-                class="c-btn"
-                :class="{ 'is-on': share.pinned }"
-                :aria-pressed="share.pinned"
-                @click="togglePin"
-            >
-                <Icon name="pin" :size="14" />{{
-                    share.pinned ? '固定を外す' : '固定表示にする'
-                }}
-            </button>
+            <template v-if="share.canEdit">
+                <Link
+                    :href="u(`/shares/${share.id}/edit`)"
+                    class="c-btn p-show__tool"
+                    aria-label="内容を編集"
+                    title="内容を編集"
+                    ><Icon name="edit" :size="16"
+                /></Link>
+                <button
+                    type="button"
+                    class="c-btn p-show__tool p-show__tool--danger"
+                    aria-label="削除"
+                    title="削除"
+                    @click="destroy"
+                >
+                    <Icon name="trash" :size="16" />
+                </button>
+            </template>
             <a
                 v-if="share.kind === 'link' && share.url"
                 :href="share.url"
@@ -229,9 +238,17 @@ async function copy() {
                         }}
                     </button>
                 </div>
-                <pre class="p-show__text u-mono" :class="{ 'is-doc': isDoc }">{{
-                    share.text
-                }}</pre>
+                <MarkdownView
+                    v-if="share.markdown && mounted"
+                    :id="`share-${share.id}`"
+                    :text="share.text"
+                    class="p-show__markdown"
+                />
+                <pre
+                    v-else
+                    class="p-show__text u-mono"
+                    :class="{ 'is-doc': isDoc }"
+                    >{{ share.text }}</pre>
             </section>
         </div>
 
@@ -259,32 +276,32 @@ async function copy() {
                 </div>
                 <div>
                     <dt>登録者</dt>
-                    <dd>{{ share.by }}</dd>
+                    <dd class="p-show__by">
+                        <img
+                            v-if="share.byBacklogId && !iconBroken"
+                            ref="icon"
+                            :src="u(`/board/icon/${share.byBacklogId}`)"
+                            width="28"
+                            height="28"
+                            alt=""
+                            class="c-avatar c-avatar--image"
+                            @error="iconBroken = true"
+                        />
+                        <span v-else class="c-avatar" aria-hidden="true">{{
+                            share.by.slice(0, 1)
+                        }}</span>
+                        {{ share.by }}
+                    </dd>
                 </div>
                 <div>
                     <dt>登録日</dt>
                     <dd>{{ monthDay(share.date) }}</dd>
                 </div>
-                <div>
-                    <dt>お気に入り</dt>
-                    <dd>{{ share.favorites }}人</dd>
+                <div v-if="share.updated">
+                    <dt>最終更新日</dt>
+                    <dd>{{ monthDay(share.updated) }}</dd>
                 </div>
             </dl>
-            <div class="p-show__note">
-                お気に入りは自分だけの目印です。固定表示は全員の画面の先頭に出ます。
-            </div>
-            <div v-if="share.canEdit" class="p-show__owner">
-                <Link :href="u(`/shares/${share.id}/edit`)" class="c-text-btn"
-                    >内容を編集</Link
-                >
-                <button
-                    type="button"
-                    class="c-text-btn c-text-btn--danger"
-                    @click="destroy"
-                >
-                    削除
-                </button>
-            </div>
         </div>
     </div>
 

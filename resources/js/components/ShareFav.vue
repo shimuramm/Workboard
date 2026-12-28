@@ -26,6 +26,6 @@ function toggleFavorite() {
         :aria-pressed="share.favorite"
         @click="toggleFavorite"
     >
-        <Icon name="star" :size="14" />{{ share.favorites }}
+        <Icon name="star" :size="18" />
     </button>
 </template>

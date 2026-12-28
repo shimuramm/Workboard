@@ -22,18 +22,7 @@ export type ShareCard = {
     coverUrl: string | null;
     snippet: string | null;
     command: string | null;
-    favorites: number;
     favorite: boolean;
-    pinned: boolean;
-};
-
-export type FolderCard = {
-    id: number;
-    name: string;
-    count: number;
-    folders: number;
-    updated: string;
-    thumbs: { kind: Kind; coverUrl: string | null }[];
 };
 
 export type FolderRow = {
@@ -55,7 +44,7 @@ export const KINDS: {
         value: 'work',
         label: '制作物',
         hint: 'アニメーションや部品',
-        icon: 'play',
+        icon: 'shapes',
     },
     {
         value: 'template',
@@ -65,15 +54,15 @@ export const KINDS: {
     },
     {
         value: 'manual',
-        label: '手順書',
-        hint: '繰り返す作業の進め方',
+        label: 'ドキュメント',
+        hint: '手順書・仕様・ルールなど',
         icon: 'steps',
     },
     {
         value: 'prompt',
         label: 'プロンプト',
         hint: 'うまくいった頼み方',
-        icon: 'chat',
+        icon: 'sparkle',
     },
     {
         value: 'claude_md',

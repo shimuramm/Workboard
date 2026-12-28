@@ -6,6 +6,6 @@ return [
 
     'dev_login' => (bool) env('WORKBOARD_DEV_LOGIN', false),
 
-    'upload_max_kb' => (int) env('WORKBOARD_UPLOAD_MAX_KB', 102400),
+    'upload_max_kb' => (int) env('WORKBOARD_UPLOAD_MAX_KB', 30720),
 
 ];

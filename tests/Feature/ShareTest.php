@@ -32,13 +32,11 @@ class ShareTest extends TestCase
             'description' => '説明',
             'file' => UploadedFile::fake()->createWithContent('loading.html', '<p>hi</p><script>1</script>'),
             'cover' => UploadedFile::fake()->image('cover.png', 640, 360),
-            'pinned' => '1',
         ]);
 
         $share = Share::sole();
         $response->assertRedirect(route('shares.show', $share));
         $this->assertSame('loading.html', $share->file_name);
-        $this->assertNotNull($share->pinned_at);
         Storage::disk('local')->assertExists($share->file_path);
         Storage::disk('local')->assertExists($share->cover_path);
 
@@ -126,11 +124,14 @@ class ShareTest extends TestCase
 
         $this->actingAs($user)->get('/shares')->assertInertia(fn (Assert $page) => $page
             ->component('share/Index')
-            ->has('shares', 1)
-            ->where('shares.0.title', '外')
-            ->has('folders', 1)
-            ->where('folders.0.name', '案件A')
-            ->where('folders.0.folders', 1)
+            ->has('shares', 2)
+            ->where('total', 2)
+            ->has('tree', 2)
+            ->where('tree.0.name', '案件A')
+            ->where('tree.0.count', 0)
+            ->where('tree.1.name', 'バナー')
+            ->where('tree.1.depth', 1)
+            ->where('tree.1.count', 1)
             ->where('folder', null));
 
         $this->actingAs($user)->get("/shares/folders/{$child->id}")->assertInertia(fn (Assert $page) => $page
@@ -159,6 +160,55 @@ class ShareTest extends TestCase
 
         $this->assertDatabaseMissing('share_folders', ['id' => $child->id]);
         $this->assertDatabaseHas('shares', ['title' => '中', 'folder_id' => $parent->id]);
+    }
+
+    public function test_any_kind_can_be_posted_as_markdown(): void
+    {
+        Storage::fake('local');
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->post('/shares', ['kind' => 'work', 'title' => 'a', 'source' => 'markdown'])->assertSessionHasErrors('body');
+        $this->actingAs($user)->post('/shares', ['kind' => 'work', 'title' => 'a', 'source' => 'markdown', 'body' => "# 見出し\n本文"])->assertRedirect();
+
+        $share = Share::firstOrFail();
+        $this->assertSame("# 見出し\n本文", $share->body);
+        $this->get("/shares/{$share->id}")->assertInertia(fn (Assert $page) => $page
+            ->where('share.markdown', true)
+            ->where('share.text', "# 見出し\n本文"));
+
+        $this->get("/shares/{$share->id}")->assertInertia(fn (Assert $page) => $page->where('share.updated', null));
+        $this->travel(1)->days();
+
+        $this->actingAs($user)->post("/shares/{$share->id}", [
+            'kind' => 'work', 'title' => 'a', 'source' => 'file', 'body' => '残さない',
+            'file' => UploadedFile::fake()->createWithContent('a.html', 'x'),
+        ])->assertSessionHasNoErrors();
+
+        $share->refresh();
+        $this->get("/shares/{$share->id}")->assertInertia(fn (Assert $page) => $page->where('share.updated', $share->updated_at->toIso8601String()));
+        $this->assertNull($share->body);
+        $this->assertSame('a.html', $share->file_name);
+
+        $path = $share->file_path;
+        $this->actingAs($user)->post("/shares/{$share->id}", ['kind' => 'work', 'title' => 'a', 'source' => 'markdown', 'body' => '書き直し'])->assertSessionHasNoErrors();
+
+        $share->refresh();
+        $this->assertSame('書き直し', $share->body);
+        $this->assertNull($share->file_path);
+        Storage::disk('local')->assertMissing($path);
+    }
+
+    public function test_link_can_hold_text_with_several_urls(): void
+    {
+        $user = User::factory()->create();
+        $body = "デザイン https://example.com/a\n仕様 https://example.com/b";
+
+        $this->actingAs($user)->post('/shares', ['kind' => 'link', 'title' => 'まとめ', 'body' => $body])->assertSessionHasNoErrors();
+
+        $share = Share::sole();
+        $this->assertSame($body, $share->body);
+        $this->assertNull($share->url);
+        $this->get("/shares/{$share->id}")->assertInertia(fn (Assert $page) => $page->where('share.markdown', true)->where('share.text', $body));
     }
 
     public function test_required_fields_depend_on_kind(): void
@@ -213,7 +263,7 @@ class ShareTest extends TestCase
         Storage::disk('local')->assertMissing($path);
     }
 
-    public function test_favorite_is_personal_and_pin_is_shared(): void
+    public function test_favorite_is_personal(): void
     {
         $me = User::factory()->create();
         $other = User::factory()->create();
@@ -221,12 +271,14 @@ class ShareTest extends TestCase
         $share = Share::sole();
 
         $this->actingAs($me)->post("/shares/{$share->id}/favorite");
-        $this->actingAs($other)->post("/shares/{$share->id}/pin");
 
         $this->actingAs($me)->get('/shares')->assertInertia(fn (Assert $page) => $page
-            ->where('shares.0.favorite', true)->where('shares.0.favorites', 1)->where('shares.0.pinned', true));
+            ->where('shares.0.favorite', true));
         $this->actingAs($other)->get('/shares')->assertInertia(fn (Assert $page) => $page
-            ->where('shares.0.favorite', false)->where('shares.0.favorites', 1)->where('shares.0.pinned', true));
+            ->where('shares.0.favorite', false));
+
+        $this->actingAs($me)->get('/shares')->assertInertia(fn (Assert $page) => $page->has('favorites', 1)->where('favorites.0.id', $share->id));
+        $this->actingAs($other)->get('/shares')->assertInertia(fn (Assert $page) => $page->has('favorites', 0));
 
         $this->actingAs($me)->post("/shares/{$share->id}/favorite");
         $this->assertDatabaseCount('share_favorites', 0);

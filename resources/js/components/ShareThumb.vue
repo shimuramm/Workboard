@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { computed } from 'vue';
 import Icon from '@/components/Icon.vue';
 import { host } from '@/lib/share';
 import type { Kind } from '@/lib/share';
@@ -10,7 +9,6 @@ const {
     large = false,
 } = defineProps<{
     kind: Kind;
-    pinned: boolean;
     coverUrl: string | null;
     fileName: string | null;
     snippet: string | null;
@@ -18,14 +16,6 @@ const {
     url: string | null;
     large?: boolean;
 }>();
-
-const steps = computed(() =>
-    (snippet ?? '')
-        .split('\n')
-        .map((line) => line.replace(/^[\s#>*・-]*(\d+[.)、．]\s*)?/, '').trim())
-        .filter((line) => line !== '')
-        .slice(0, 5),
-);
 </script>
 
 <template>
@@ -59,15 +49,11 @@ const steps = computed(() =>
                 fileName
             }}</span>
         </template>
-        <span v-else-if="kind === 'prompt'" class="c-thumb__bubble">{{
-            snippet
-        }}</span>
-        <span v-else-if="kind === 'manual'" class="c-thumb__steps">
-            <span v-for="(step, i) in steps" :key="i" class="c-thumb__step"
-                ><span class="c-thumb__step-num">{{ i + 1 }}</span
-                ><span class="u-ellipsis">{{ step }}</span></span
-            >
-        </span>
+        <span
+            v-else-if="kind === 'prompt' || kind === 'manual'"
+            class="c-thumb__bubble"
+            >{{ snippet }}</span
+        >
         <template v-else-if="kind === 'other'">
             <span class="c-thumb__art"><Icon name="more" :size="40" /></span>
             <span
@@ -87,9 +73,6 @@ const steps = computed(() =>
             ><Icon name="link" :size="32" /><b class="u-ellipsis">{{
                 host(url)
             }}</b></span
-        >
-        <span v-if="pinned && !large" class="c-pin c-thumb__pin"
-            ><Icon name="pin" :size="14" />固定</span
         >
     </span>
 </template>

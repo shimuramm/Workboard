@@ -20,7 +20,6 @@ const { share } = defineProps<{ share: ShareCard }>();
         >
             <ShareThumb
                 :kind="share.kind"
-                :pinned="share.pinned"
                 :cover-url="share.coverUrl"
                 :file-name="share.fileName"
                 :snippet="share.snippet"
@@ -29,16 +28,17 @@ const { share } = defineProps<{ share: ShareCard }>();
             />
         </Link>
         <div class="c-share-card__body">
-            <span class="c-share-card__head">
-                <span class="c-kind-icon" :title="kindOf(share.kind).label"
+            <span class="c-share-card__kind">
+                <span class="c-kind-icon"
                     ><Icon :name="kindOf(share.kind).icon" :size="12"
                 /></span>
-                <Link
-                    :href="u(`/shares/${share.id}`)"
-                    class="c-share-card__title u-ellipsis"
-                    >{{ share.title }}</Link
-                >
+                {{ kindOf(share.kind).label }}
             </span>
+            <Link
+                :href="u(`/shares/${share.id}`)"
+                class="c-share-card__title u-ellipsis"
+                >{{ share.title }}</Link
+            >
             <span class="c-share-card__desc u-ellipsis">{{
                 share.description
             }}</span>

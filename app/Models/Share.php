@@ -25,11 +25,6 @@ class Share extends Model
 
     protected $fillable = ['kind', 'title', 'description', 'url', 'body'];
 
-    protected function casts(): array
-    {
-        return ['pinned_at' => 'datetime'];
-    }
-
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
@@ -73,6 +68,15 @@ class Share extends Model
         }
 
         return Storage::disk('local')->get($this->file_path);
+    }
+
+    public function isMarkdown(): bool
+    {
+        if ($this->body !== null && $this->body !== '') {
+            return true;
+        }
+
+        return $this->kind !== 'skill' && $this->extension() === 'md';
     }
 
     public function deleteFiles(): void
