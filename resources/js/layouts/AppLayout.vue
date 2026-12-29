@@ -19,6 +19,7 @@ const iconBroken = ref(false);
 
 const items = [
     { href: '/board', label: '対応状況', icon: 'board', match: '/board' },
+    { href: '/hours', label: '制作部工数管理', icon: 'clock', match: '/hours' },
     { href: '/shares', label: '共有広場', icon: 'folder', match: '/shares' },
     { href: '/settings', label: '設定', icon: 'gear', match: '/settings' },
 ];

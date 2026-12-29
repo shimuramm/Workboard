@@ -3,6 +3,7 @@
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\BoardController;
 use App\Http\Controllers\ConnectController;
+use App\Http\Controllers\HoursController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\ShareController;
 use App\Http\Controllers\ShareFolderController;
@@ -25,6 +26,10 @@ Route::middleware('auth')->group(function () {
     Route::put('board/view', [BoardController::class, 'updateView'])->name('board.view');
     Route::put('board/department', [BoardController::class, 'updateDepartment'])->name('board.department');
     Route::post('board/refresh', [BoardController::class, 'refresh'])->middleware('throttle:6,1')->name('board.refresh');
+
+    Route::get('hours', [HoursController::class, 'show'])->name('hours');
+    Route::put('hours/issues/{key}', [HoursController::class, 'enter'])->where('key', '[A-Z0-9_]+-[0-9]+')->middleware('throttle:60,1')->name('hours.enter');
+    Route::post('hours/refresh', [HoursController::class, 'refresh'])->middleware('throttle:6,1')->name('hours.refresh');
 
     Route::get('connect', fn () => redirect()->to(route('settings').'#connect'))->name('connect');
     Route::get('connect/backlog/redirect', [ConnectController::class, 'backlogRedirect'])->name('connect.backlog.redirect');

@@ -29,6 +29,12 @@ class RefreshBacklog extends Command
             try {
                 $data = $backlog->refresh();
                 $this->info(($user?->email ?? '共通キー').': '.count($data['issues']).'件');
+
+                $hours = $backlog->cachedHours();
+
+                if ($hours !== null && now()->subHour()->gte($hours['fetchedAt'])) {
+                    $backlog->refreshHours();
+                }
             } catch (Throwable $e) {
                 $this->error(($user?->email ?? '共通キー').': '.$e->getMessage());
             }

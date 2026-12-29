@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\User;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Pool;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -14,6 +16,8 @@ class Backlog
     private const CLOSED_STATUS_ID = 4;
 
     private const PAGE_SIZE = 100;
+
+    private const HOURS_MONTHS = 12;
 
     public function __construct(private readonly ?User $user = null) {}
 
@@ -112,6 +116,141 @@ class Backlog
         return $data;
     }
 
+    public function cachedHours(): ?array
+    {
+        return Cache::get($this->cacheKey().'.hours');
+    }
+
+    public function refreshHours(): array
+    {
+        set_time_limit(180);
+
+        $first = now()->startOfMonth()->subMonths(self::HOURS_MONTHS - 1);
+        $since = $first->toDateString();
+        $projects = [];
+        $names = [];
+        $users = [];
+
+        foreach (config('workboard.hours_projects') as $key) {
+            $project = $this->get('/projects/'.rawurlencode($key));
+            $projects[$project['id']] = $project['projectKey'];
+            $names[$project['projectKey']] = $project['name'] ?? $project['projectKey'];
+
+            foreach ($this->get("/projects/{$project['id']}/users") as $member) {
+                $users[$member['id']] = $member['name'];
+            }
+        }
+
+        $projectQuery = implode('&', array_map(fn ($id) => "projectId[]={$id}", array_keys($projects)));
+        $issues = [];
+
+        for ($offset = 0; $projects !== []; $offset += self::PAGE_SIZE) {
+            $page = $this->get('/issues', "{$projectQuery}&updatedSince={$since}&count=".self::PAGE_SIZE."&offset={$offset}&sort=actualHours&order=desc");
+            $blank = false;
+
+            foreach ($page as $issue) {
+                if (! isset($issue['actualHours'])) {
+                    $blank = true;
+
+                    continue;
+                }
+
+                $date = substr((string) ($issue['startDate'] ?? $issue['dueDate'] ?? $issue['updated'] ?? ''), 0, 10);
+
+                if ($date < $since || ! self::inHouse($issue['assignee'] ?? null)) {
+                    continue;
+                }
+
+                $issues[$issue['issueKey']] = [
+                    'key' => $issue['issueKey'],
+                    'summary' => $issue['summary'],
+                    'projectKey' => $projects[$issue['projectId']] ?? '',
+                    'type' => $issue['issueType']['name'] ?? '',
+                    'assignee' => $issue['assignee']['name'] ?? null,
+                    'assigneeId' => $issue['assignee']['id'] ?? null,
+                    'hours' => (float) $issue['actualHours'],
+                    'date' => $date,
+                ];
+            }
+
+            if ($blank || count($page) < self::PAGE_SIZE) {
+                break;
+            }
+        }
+
+        $closedQuery = "{$projectQuery}&statusId[]=".self::CLOSED_STATUS_ID."&updatedSince={$since}";
+        $closed = $projects === [] ? 0 : (int) ($this->get('/issues/count', $closedQuery)['count'] ?? 0);
+        $queries = [];
+
+        for ($offset = 0; $offset < $closed; $offset += self::PAGE_SIZE) {
+            $queries[] = "{$closedQuery}&count=".self::PAGE_SIZE."&offset={$offset}&sort=created&order=asc";
+        }
+
+        foreach ($this->getMany('/issues', $queries) as $page) {
+            foreach ($page as $issue) {
+                $date = substr((string) ($issue['startDate'] ?? $issue['dueDate'] ?? $issue['updated'] ?? ''), 0, 10);
+
+                if (isset($issue['actualHours']) || $date < $since || ! self::inHouse($issue['assignee'] ?? null)) {
+                    continue;
+                }
+
+                $issues[$issue['issueKey']] = [
+                    'key' => $issue['issueKey'],
+                    'summary' => $issue['summary'],
+                    'projectKey' => $projects[$issue['projectId']] ?? '',
+                    'type' => $issue['issueType']['name'] ?? '',
+                    'assignee' => $issue['assignee']['name'] ?? null,
+                    'assigneeId' => $issue['assignee']['id'] ?? null,
+                    'hours' => null,
+                    'date' => $date,
+                ];
+            }
+        }
+
+        $issues = array_values($issues);
+
+        $data = [
+            'fetchedAt' => now()->toIso8601String(),
+            'domain' => self::domain(),
+            'since' => $since,
+            'projects' => array_values($projects),
+            'projectNames' => (object) $names,
+            'users' => (object) $users,
+            'issues' => $issues,
+        ];
+
+        Cache::forever($this->cacheKey().'.hours', $data);
+
+        return $data;
+    }
+
+    public function enterHours(string $key, float $value): bool
+    {
+        $data = $this->cachedHours();
+        $index = array_search($key, array_column($data['issues'] ?? [], 'key'), true);
+
+        if ($index === false) {
+            return false;
+        }
+
+        $query = self::usesSharedKey() ? '?apiKey='.urlencode(config('services.backlog.api_key')) : '';
+
+        try {
+            $response = $this->request()->asForm()->patch('https://'.self::domain().'/api/v2/issues/'.rawurlencode($key).$query, ['actualHours' => $value]);
+        } catch (ConnectionException) {
+            throw new RuntimeException("Backlog に接続できませんでした（{$key}）");
+        }
+
+        if ($response->failed()) {
+            throw new RuntimeException("Backlog への登録に失敗しました（{$key}: {$response->status()}）");
+        }
+
+        $data['issues'][$index]['hours'] = $value;
+        Cache::forever($this->cacheKey().'.hours', $data);
+
+        return true;
+    }
+
     public function me(): ?int
     {
         return $this->ready() ? Cache::get($this->cacheKey().'.me') : null;
@@ -142,7 +281,9 @@ class Backlog
             ? ['type' => $type, 'body' => base64_encode($response->body())]
             : [];
 
-        Cache::put($key, $icon, now()->addDay());
+        if ($icon !== [] || $response->status() === 404) {
+            Cache::put($key, $icon, now()->addDay());
+        }
 
         return $icon ?: null;
     }
@@ -162,6 +303,7 @@ class Backlog
     {
         Cache::forget($this->cacheKey());
         Cache::forget($this->cacheKey().'.me');
+        Cache::forget($this->cacheKey().'.hours');
     }
 
     private function cacheKey(): string
@@ -188,6 +330,35 @@ class Backlog
         }
 
         return $response->json();
+    }
+
+    private function getMany(string $path, array $queries): array
+    {
+        if ($queries === []) {
+            return [];
+        }
+
+        $token = self::usesOAuth() ? $this->accessToken() : null;
+        $key = self::usesSharedKey() ? '&apiKey='.urlencode(config('services.backlog.api_key')) : '';
+        $pages = [];
+
+        foreach (array_chunk($queries, 6) as $chunk) {
+            $responses = Http::pool(fn (Pool $pool) => array_map(
+                fn (string $query) => ($token === null ? $pool->timeout(60) : $pool->withToken($token)->timeout(60))
+                    ->get('https://'.self::domain().'/api/v2'.$path.'?'.$query.$key),
+                $chunk,
+            ));
+
+            foreach ($responses as $response) {
+                if (! $response instanceof Response || $response->failed()) {
+                    throw new RuntimeException("Backlog の読み込みに失敗しました（{$path}）");
+                }
+
+                $pages[] = $response->json();
+            }
+        }
+
+        return $pages;
     }
 
     private function request(): PendingRequest
